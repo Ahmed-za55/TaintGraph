@@ -8,7 +8,7 @@
 ![Benchmark](https://img.shields.io/badge/Benchmark-16%2F16%20(100%25%20P%2FR)-10b981)
 ![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b)
 
-> **Live Interactive Explorer:** https://ahmed-za55.github.io/taintgraph/ (includes Time-Travel Wireshark Playback, 1-Click 60s Judge Tour, 3 Forensic Scenarios, and the Interactive Red-Team Sandbox)
+> **Live Interactive Explorer:** https://ahmed-za55.github.io/TaintGraph/ (includes Time-Travel Wireshark Playback, 1-Click 60s Judge Tour, 3 Forensic Scenarios, and the Interactive Red-Team Sandbox)
 
 ## Use case
 
@@ -68,8 +68,8 @@ flowchart LR
 ## Setup and run
 
 ```bash
-git clone https://github.com/ahmed-za55/taintgraph.git
-cd taintgraph
+git clone https://github.com/Ahmed-za55/TaintGraph.git
+cd TaintGraph
 python -m venv .venv
 # Windows PowerShell: .\.venv\Scripts\Activate.ps1
 # macOS / Linux:      source .venv/bin/activate

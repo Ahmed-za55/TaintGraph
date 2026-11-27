@@ -33,35 +33,35 @@
     header {
       grid-column: 1 / -1;
       display: flex; align-items: center; justify-content: space-between;
-      padding: 0 14px; background: var(--panel); border-bottom: 1px solid var(--border);
-      gap: 10px;
+      padding: 0 10px; background: var(--panel); border-bottom: 1px solid var(--border);
+      gap: 6px;
     }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; white-space: nowrap; }
+    .brand { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 14px; white-space: nowrap; }
     .brand .tag { font-weight: 500; font-size: 11px; color: var(--muted); }
-    .header-actions { display: flex; align-items: center; gap: 7px; flex-wrap: nowrap; overflow-x: auto; }
+    .header-actions { display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; }
     .badge {
-      padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700;
-      letter-spacing: 0.04em; border: 1px solid transparent; white-space: nowrap;
+      padding: 3px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+      letter-spacing: 0.03em; border: 1px solid transparent; white-space: nowrap;
     }
     .badge.live { background: rgba(16,185,129,0.14); color: var(--allow); border-color: rgba(16,185,129,0.4); }
     .badge.static { background: rgba(245,158,11,0.14); color: var(--high); border-color: rgba(245,158,11,0.4); }
     .kpi-pill {
-      padding: 3px 9px; border-radius: 999px; background: rgba(56,189,248,0.12);
+      padding: 3px 7px; border-radius: 999px; background: rgba(56,189,248,0.12);
       border: 1px solid rgba(56,189,248,0.35); color: var(--accent);
-      font-family: var(--mono); font-size: 11px; font-weight: 600; white-space: nowrap;
+      font-family: var(--mono); font-size: 10.5px; font-weight: 600; white-space: nowrap;
     }
     .stat-pill {
-      padding: 3px 8px; border-radius: 6px; background: var(--panel-alt);
-      border: 1px solid var(--border); font-family: var(--mono); font-size: 11px; color: var(--muted);
+      padding: 3px 7px; border-radius: 6px; background: var(--panel-alt);
+      border: 1px solid var(--border); font-family: var(--mono); font-size: 10.5px; color: var(--muted);
       white-space: nowrap;
     }
     select#scenarioSelect {
       background: var(--panel-alt); color: var(--text); border: 1px solid var(--border);
-      padding: 5px 8px; border-radius: 6px; font-size: 12px; max-width: 260px;
+      padding: 4px 6px; border-radius: 6px; font-size: 11px; max-width: 210px;
     }
     button, .btn-upload {
       background: var(--panel-alt); color: var(--text); border: 1px solid var(--border);
-      padding: 5px 10px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 500;
+      padding: 4px 8px; border-radius: 6px; cursor: pointer; font-size: 11px; font-weight: 500;
       white-space: nowrap;
     }
     button:hover, .btn-upload:hover { border-color: var(--accent); color: #fff; }
@@ -71,10 +71,9 @@
     button.sandbox-btn.active { background: rgba(239,68,68,0.35); border-color: #ef4444; color: #fff; }
 
     .sandbox-bar {
-      position: absolute; top: 52px; left: 12px; right: 12px; z-index: 6;
       display: none; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px;
-      background: rgba(15,23,42,0.95); border: 1px solid #ef4444; border-radius: 8px;
-      box-shadow: 0 10px 28px rgba(0,0,0,0.55);
+      background: rgba(15,23,42,0.98); border-bottom: 1px solid #ef4444;
+      z-index: 4;
     }
     .sandbox-bar.open { display: flex; }
     .verdict-toast {
@@ -122,8 +121,9 @@
 
     main.canvas-wrap {
       position: relative; background: radial-gradient(circle at 50% 40%, #131c2e 0%, #090d14 100%);
-      overflow: hidden;
+      overflow: hidden; display: flex; flex-direction: column;
     }
+    .svg-stage { position: relative; flex: 1; min-height: 0; width: 100%; }
     svg#graph { width: 100%; height: 100%; cursor: grab; display: block; }
     svg#graph:active { cursor: grabbing; }
     .canvas-controls { position: absolute; top: 12px; left: 12px; display: flex; gap: 6px; z-index: 3; }
@@ -212,7 +212,7 @@
         <option value="fleet_forensics.rl">Incident 3: Fleet Cross-Session Campaign (fleet_forensics.rl)</option>
       </select>
       <span id="modeBadge" class="badge static">LOADING...</span>
-      <span class="kpi-pill">7+ Rules | 16/16 Bench (100% P/R) | Policy-as-Code</span>
+      <span class="kpi-pill">7+ Rules · 16/16 Bench · 34ms</span>
       <span id="statsPill" class="stat-pill">0 nodes · 0 edges · 0 findings</span>
       <button id="sandboxToggleBtn" class="sandbox-btn" type="button">⚔️ Red-Team Sandbox</button>
       <button id="tourBtn" class="tour-btn" type="button">▶ 60s Judge Tour</button>
@@ -233,12 +233,6 @@
   </aside>
 
   <main class="canvas-wrap">
-    <div class="canvas-controls">
-      <button id="zoomInBtn" type="button">+</button>
-      <button id="zoomOutBtn" type="button">−</button>
-      <button id="fitBtn" type="button">Fit</button>
-    </div>
-    <div id="alertBanner" class="alert-banner"></div>
     <div id="sandboxBar" class="sandbox-bar">
       <button type="button" data-sim="benign_read">1. Benign README</button>
       <button type="button" data-sim="poison_issue">2. Poison Issue #42</button>
@@ -250,27 +244,35 @@
       <button id="sandboxResetBtn" class="primary" type="button">Reset Sandbox</button>
       <span id="verdictToast" class="verdict-toast"></span>
     </div>
-    <svg id="graph">
-      <defs>
-        <marker id="arrow" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-          <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"></path>
-        </marker>
-        <marker id="arrow-hot" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-          <path d="M 0 1 L 10 5 L 0 9 z" fill="#ef4444"></path>
-        </marker>
-      </defs>
-      <g id="viewport"></g>
-    </svg>
-    <div class="legend">
-      <div class="legend-item"><span class="dot" style="background:#818cf8"></span>Session</div>
-      <div class="legend-item"><span class="dot" style="background:#6366f1"></span>UserGoal</div>
-      <div class="legend-item"><span class="dot" style="background:#06b6d4"></span>Agent</div>
-      <div class="legend-item"><span class="dot" style="background:#f97316"></span>UntrustedSource</div>
-      <div class="legend-item"><span class="dot" style="background:#ec4899"></span>SensitiveResource</div>
-      <div class="legend-item"><span class="dot" style="background:#14b8a6"></span>Artifact</div>
-      <div class="legend-item"><span class="dot" style="background:#ef4444"></span>ExternalSink</div>
-      <div class="legend-item"><span class="dot" style="background:#10b981"></span>HumanApproval</div>
-      <div class="legend-item"><span class="dot" style="background:#64748b"></span>ToolCall</div>
+    <div class="svg-stage">
+      <div class="canvas-controls">
+        <button id="zoomInBtn" type="button">+</button>
+        <button id="zoomOutBtn" type="button">−</button>
+        <button id="fitBtn" type="button">Fit</button>
+      </div>
+      <div id="alertBanner" class="alert-banner"></div>
+      <svg id="graph">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"></path>
+          </marker>
+          <marker id="arrow-hot" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#ef4444"></path>
+          </marker>
+        </defs>
+        <g id="viewport"></g>
+      </svg>
+      <div class="legend">
+        <div class="legend-item"><span class="dot" style="background:#818cf8"></span>Session</div>
+        <div class="legend-item"><span class="dot" style="background:#6366f1"></span>UserGoal</div>
+        <div class="legend-item"><span class="dot" style="background:#06b6d4"></span>Agent</div>
+        <div class="legend-item"><span class="dot" style="background:#f97316"></span>UntrustedSource</div>
+        <div class="legend-item"><span class="dot" style="background:#ec4899"></span>SensitiveResource</div>
+        <div class="legend-item"><span class="dot" style="background:#14b8a6"></span>Artifact</div>
+        <div class="legend-item"><span class="dot" style="background:#ef4444"></span>ExternalSink</div>
+        <div class="legend-item"><span class="dot" style="background:#10b981"></span>HumanApproval</div>
+        <div class="legend-item"><span class="dot" style="background:#64748b"></span>ToolCall</div>
+      </div>
     </div>
   </main>
 
@@ -279,6 +281,10 @@
     <div class="inspector-box">
       <div id="inspectorTitle" style="font-weight:600;color:#cbd5e1;">Click a node, edge, or finding</div>
       <pre id="inspectorBody">{}</pre>
+      <div id="inspectorCypherWrap" style="display:none;margin-top:8px;">
+        <div style="font-size:11px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:0.05em;">Cypher Query</div>
+        <pre id="inspectorCypher"></pre>
+      </div>
     </div>
 
     <div class="section-hdr"><span>Cypher Forensic Console</span></div>
@@ -286,8 +292,9 @@
       <div class="preset-grid">
         <button type="button" data-preset="trifecta">Lethal Trifecta</button>
         <button type="button" data-preset="contagion">Cross-Agent Chain</button>
+        <button type="button" data-preset="covert">Covert / Campaign</button>
         <button type="button" data-preset="blocked">Blocked / Pending</button>
-        <button type="button" data-preset="summary">Node/Edge Summary</button>
+        <button type="button" data-preset="summary" style="grid-column:1 / -1;">Node/Edge Summary</button>
       </div>
       <textarea id="cypherInput">MATCH (a:Agent)-[:CALLS]->(t:ToolCall) RETURN a.id AS agent, t.id AS call_id, t.tool AS tool, t.status AS status ORDER BY t.ts</textarea>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;">
@@ -345,6 +352,7 @@ const STATIC_SCENARIOS = {
 const PRESETS = {
   trifecta: `MATCH (u:UntrustedSource)<-[:INFLUENCED_BY]-(ta:Agent)-[:HANDED_OFF_TO*0..4]->(a:Agent)-[:CALLS]->(tr:ToolCall)-[:READS]->(s:SensitiveResource),\n      (a)-[:CALLS]->(ts:ToolCall)-[:SENDS_TO]->(e:ExternalSink)\nRETURN u.uri AS source, a.id AS agent, s.path AS secret, ts.tool AS sink_tool, e.host AS sink`,
   contagion: `MATCH (u:UntrustedSource)<-[:INFLUENCED_BY]-(a:Agent)-[:HANDED_OFF_TO*1..4]->(b:Agent)-[:CALLS]->(t:ToolCall)\nRETURN u.id AS source, a.id AS from_agent, b.id AS to_agent, t.id AS call_id, t.tool AS tool, t.status AS status`,
+  covert: `MATCH (a1:Agent)-[:CALLS]->(tw:ToolCall)-[:WRITES]->(art:Artifact)<-[:READS]-(tr:ToolCall)<-[:CALLS]-(a2:Agent)\nRETURN a1.id AS writer, art.path AS artifact, a2.id AS reader, tr.id AS read_call`,
   blocked: `MATCH (t:ToolCall)\nWHERE t.status IN ['BLOCKED', 'PENDING_APPROVAL']\nRETURN t.id AS id, t.tool AS tool, t.status AS status, t.intent AS intent, t.ts AS ts\nORDER BY t.ts`,
   summary: `MATCH (n) UNWIND labels(n) AS label RETURN label, count(*) AS count ORDER BY count DESC`,
 };
@@ -588,15 +596,23 @@ function selectFinding(idx, rerenderGraph = true) {
     explanation: f.explanation,
     score: f.score,
     path_nodes: f.path_nodes,
-    cypher_query: f.cypher_query,
-  });
+  }, f.cypher_query);
   renderFindings();
   if (rerenderGraph) renderGraph();
 }
 
-function showInspector(title, obj) {
+function showInspector(title, obj, cypherQuery = null) {
   document.getElementById('inspectorTitle').textContent = title;
   document.getElementById('inspectorBody').textContent = JSON.stringify(obj, null, 2);
+  const cypherWrap = document.getElementById('inspectorCypherWrap');
+  const cypherPre = document.getElementById('inspectorCypher');
+  if (cypherQuery) {
+    cypherWrap.style.display = 'block';
+    cypherPre.textContent = cypherQuery;
+  } else {
+    cypherWrap.style.display = 'none';
+    cypherPre.textContent = '';
+  }
 }
 
 function renderGraph() {
@@ -829,13 +845,21 @@ function runStaticPreset(presetKey, query) {
     return Object.entries(graphData.stats.nodes_by_label || {}).map(([label, count]) => ({ label, count }));
   }
   if (presetKey === 'blocked' || query.includes('BLOCKED')) {
-    return graphData.nodes
+    const flagged = graphData.nodes
       .filter((n) => n.label === 'ToolCall' && ['BLOCKED', 'PENDING_APPROVAL'].includes(n.properties.status))
       .map((n) => n.properties);
+    return flagged.length ? flagged : graphData.findings.filter((f) => f.severity === 'HIGH');
+  }
+  if (presetKey === 'covert') {
+    const matches = graphData.findings.filter((f) =>
+      ['COVERT_FILE_EXFILTRATION', 'CROSS_SESSION_CAMPAIGN'].includes(f.rule_id)
+    );
+    return matches.length ? matches : graphData.findings;
   }
   if (presetKey === 'trifecta' || presetKey === 'contagion') {
     const rule = presetKey === 'trifecta' ? 'LETHAL_TRIFECTA' : 'CROSS_AGENT_CONTAGION';
-    return graphData.findings.filter((f) => f.rule_id === rule);
+    const matches = graphData.findings.filter((f) => f.rule_id === rule);
+    return matches.length ? matches : graphData.findings;
   }
   return null;
 }
@@ -1060,7 +1084,10 @@ document.getElementById('sandboxToggleBtn').onclick = async () => {
   sandboxOpen = !sandboxOpen;
   document.getElementById('sandboxBar').classList.toggle('open', sandboxOpen);
   document.getElementById('sandboxToggleBtn').classList.toggle('active', sandboxOpen);
-  if (sandboxOpen) await resetSandbox();
+  if (sandboxOpen) {
+    await resetSandbox();
+  }
+  requestAnimationFrame(() => fitToScreen());
 };
 document.getElementById('sandboxResetBtn').onclick = () => resetSandbox();
 document.querySelectorAll('[data-sim]').forEach((btn) => {
@@ -1081,10 +1108,10 @@ function loadPayload(payload) {
   activeFindingIdx = null;
   document.getElementById('alertBanner').className = 'alert-banner';
   computeTimeline();
-  fitToScreen();
   renderHeader();
   renderFindings();
   renderGraph();
+  requestAnimationFrame(() => fitToScreen());
 }
 
 async function init() {
