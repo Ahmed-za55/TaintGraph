@@ -1,0 +1,22 @@
+drift_threshold: 0.65
+
+allowlisted_sinks:
+  - api.github.com
+
+extra_sensitive_patterns:
+  - customers.csv
+  - "*.p12"
+
+extra_privileged_tools:
+  - deploy_prod
+
+custom_cypher_rules:
+  - id: CUSTOM_DIRECT_SECRET_TO_SHELL
+    severity: CRITICAL
+    title: Direct Secret Read Followed by Shell Execution
+    explanation: Agent read a SensitiveResource and invoked shell_exec within 20 time units.
+    cypher: |
+      MATCH (a:Agent)-[:CALLS]->(t_sec:ToolCall)-[:READS]->(s:SensitiveResource),
+            (a)-[:CALLS]->(t_sh:ToolCall {tool: 'shell_exec'})
+      WHERE t_sh.ts >= t_sec.ts AND (t_sh.ts - t_sec.ts) <= 20
+      RETURN a.id AS agent_id, t_sec.id AS secret_call_id, s.id AS resource_id, t_sh.id AS shell_call_id

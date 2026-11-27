@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "taintgraph"
+version = "0.1.0"
+description = "TaintGraph — Wireshark for AI Agents: Provenance & Lethal Trifecta taint tracking on Relate"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "relate-db",
+    "mcp>=1.0",
+    "pyyaml>=6.0",
+]
+
+[project.scripts]
+taintgraph = "taintgraph.cli:main"
+taintgraph-mcp = "taintgraph.mcp_server:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

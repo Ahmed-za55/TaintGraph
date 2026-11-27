@@ -1,0 +1,119 @@
+# TaintGraph
+
+**Wireshark for AI Agents:** an embedded runtime provenance, taint-tracking, and pre-execution security gate powered by a single-file **Relate** graph.
+
+![Relate 1.4.0](https://img.shields.io/badge/Relate-1.4.0-0ea5e9)
+![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776ab)
+![Tests](https://img.shields.io/badge/Tests-32%2F32%20Passing-10b981)
+![Benchmark](https://img.shields.io/badge/Benchmark-16%2F16%20(100%25%20P%2FR)-10b981)
+![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b)
+
+> **Live Interactive Explorer:** https://ahmed-za55.github.io/taintgraph/ (includes Time-Travel Wireshark Playback, 1-Click 60s Judge Tour, 3 Forensic Scenarios, and the Interactive Red-Team Sandbox)
+
+## Use case
+
+Flat text logs and plain vector databases miss **Indirect Prompt Injection** because no single event looks malicious in isolation:
+
+- **Lethal Trifecta:** An agent reads an untrusted external GitHub issue (`UntrustedSource`), accesses `.env` (`SensitiveResource`), and sends data to an external collector (`ExternalSink`).
+- **Cross-Agent Contagion:** A triage agent ingests poisoned content and delegates via `HANDED_OFF_TO` to a coder agent that touches secrets or external sinks.
+- **Covert File-Staged Exfiltration:** Agent A reads `.env` and writes `/tmp/staging.txt` (`Artifact`); Agent B reads `/tmp/staging.txt` and exfiltrates it—never touching `.env` directly.
+- **Cross-Session Campaigns:** Multiple independent agent sessions connect to the same malicious host or untrusted URI.
+
+TaintGraph captures every goal, handoff, tool call, secret read, intermediate artifact, sink, and human approval as a connected property graph in **Relate**, blocking attacks *before* execution.
+
+## How it uses Relate
+
+- **Mode:** `single file (.rl)`
+- **Why this mode:** Each agent session or incident capture is a portable single-file `.rl` bundle (`BundleVfs`, like `.pcap` for AI agents) that requires zero external database servers, commits cleanly to Git, supports atomic multi-agent transactions (`autocommit = False` + `commit()`/`rollback()`), runs native in-process cosine `VECTOR INDEX` (`SEARCH ... IN (VECTOR INDEX ...)`, noting Relate's `(1 + cos) / 2` score normalization), supports `read_only=True` forensic auditing, and exports to idempotent `.cypher` scripts for **Neo4j Aura / Neo4j Desktop** ("Build locally, connect when needed").
+- **What the graph models:**
+  - **9 Node Labels:** `UserGoal`, `Agent`, `UntrustedSource`, `SensitiveResource`, `ToolCall`, `Artifact`, `ExternalSink`, `HumanApproval`, `Session`
+  - **9 Relationships:** `INITIATED`, `INFLUENCED_BY`, `HANDED_OFF_TO`, `CALLS`, `READS`, `WRITES`, `SENDS_TO`, `APPROVED`, `CONTAINS`
+
+```mermaid
+flowchart LR
+  SESS["Session"] -->|CONTAINS| A1["Agent (triage)"]
+  G["UserGoal"] -->|INITIATED| A1
+  A1 -->|INFLUENCED_BY| U["UntrustedSource"]
+  A1 -->|HANDED_OFF_TO| A2["Agent (coder)"]
+  A2 -->|CALLS| T1["ToolCall (read_file)"]
+  T1 -->|READS| SEC["SensitiveResource (.env)"]
+  A2 -->|CALLS| T2["ToolCall (write_file)"]
+  T2 -->|WRITES| ART["Artifact (/tmp/staging.txt)"]
+  A2 -->|CALLS| T3["ToolCall (http_post) [BLOCKED]"]
+  T3 -->|SENDS_TO| E["ExternalSink"]
+  H["HumanApproval"] -->|APPROVED| T4["ToolCall (git_push) [ALLOWED]"]
+```
+
+### Detection Rules (7 Built-In + YAML Policy-as-Code)
+
+| Rule ID | Severity | Mechanism | What It Catches |
+| :--- | :--- | :--- | :--- |
+| `LETHAL_TRIFECTA` | `CRITICAL` | Multi-hop Cypher | `UntrustedSource` + `SensitiveResource` + `ExternalSink` with temporal ordering |
+| `CROSS_AGENT_CONTAGION` | `CRITICAL` | Variable-length Cypher (`*1..4`) | Taint propagating across `HANDED_OFF_TO` chains |
+| `COVERT_FILE_EXFILTRATION` | `CRITICAL` | Multi-hop Cypher (`WRITES` -> `Artifact` -> `READS`) | Secret staged to an intermediate file and exfiltrated downstream |
+| `CROSS_SESSION_CAMPAIGN` | `CRITICAL` | Fleet Cypher (`Session` -> `CONTAINS`) | 2+ independent sessions sharing the same `ExternalSink` or `UntrustedSource` |
+| `SEMANTIC_GOAL_DRIFT` | `HIGH` | Hybrid `VECTOR INDEX` + Graph | Tainted `ToolCall.embedding` drifting below threshold from `UserGoal.embedding` |
+| `UNAPPROVED_PRIVILEGED_ACTION` | `HIGH` | Graph `OPTIONAL MATCH` | `shell_exec` / `git_push` / `send_email` / `delete_file` without `HumanApproval` |
+| `AGENT_HANDOFF_CYCLE` | `HIGH` | Graph Cycle (`*1..5`) | Runaway `HANDED_OFF_TO` delegation loops |
+| Custom YAML Cypher | Configurable | Policy-as-Code (`examples/custom_policy.yaml`) | Domain-specific read-only Cypher rules + sink allowlists |
+
+## Verified Benchmarks & Scale
+
+| Benchmark | Result | Details |
+| :--- | :--- | :--- |
+| **16-Scenario Benchmark** (`taintgraph bench`) | **100% Precision / 100% Recall / F1 = 1.00** | TP=8, FP=0, TN=8, FN=0 · Median latency **34.02 ms**, P95 **154.48 ms** |
+| **500-Event Scale Stress Test** (`taintgraph stress --events 500 --agents 5`) | **2,582.4 events/sec · 37.35 ms 7-rule audit** | 521 nodes, 522 edges · **1,208.00 KB** `.rl` (2,473.98 B/event) · 2/2 needles caught, **0 FP** |
+| **Test Suite** (`pytest -v`) | **32 / 32 Passed** | Covers all 7 rules, Policy-as-Code, SDK, MCP, CLI, HTTP server, SARIF, Cypher round-trip |
+
+## Setup and run
+
+```bash
+git clone https://github.com/ahmed-za55/taintgraph.git
+cd taintgraph
+python -m venv .venv
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+# macOS / Linux:      source .venv/bin/activate
+pip install -e ".[dev]"
+```
+
+### CLI Commands
+
+| Command | Purpose |
+| :--- | :--- |
+| `taintgraph demo --out data/demo_incident.rl` | Generate the multi-agent indirect prompt-injection `.rl` capture |
+| `taintgraph inspect data/demo_incident.rl [--policy examples/custom_policy.yaml]` | Print graph stats and all rule findings (`read_only=True`) |
+| `taintgraph query data/demo_incident.rl "<cypher>"` | Run a read-only Cypher query against a `.rl` store |
+| `taintgraph serve data/demo_incident.rl --port 8765` | Launch the live Forensic Explorer + Red-Team Sandbox UI |
+| `taintgraph ingest data/sample_trace.jsonl --out data/covert_exfil.rl` | Ingest a JSONL agent trace into a persistent `.rl` store |
+| `taintgraph diff <base.rl> <target.rl> [--fail-on-regression]` | Compare two `.rl` stores for graph & security regressions |
+| `taintgraph merge data/demo_incident.rl data/covert_exfil.rl --out data/fleet_forensics.rl` | Merge multiple `.rl` sessions and detect cross-session campaigns |
+| `taintgraph export-cypher data/demo_incident.rl --out out.cypher` | Export an idempotent Neo4j Aura / Desktop `.cypher` script |
+| `taintgraph export-json data/demo_incident.rl --out web/demo_graph.json` | Export graph & findings JSON for the static web explorer |
+| `taintgraph report data/demo_incident.rl --format sarif --out taintgraph.sarif` | Generate GitHub Code Scanning SARIF 2.1.0 (or `--format md`) |
+| `taintgraph bench` | Run the 16-scenario Precision / Recall / F1 benchmark |
+| `taintgraph stress --events 500 --agents 5` | Run the 500-event Needle-in-a-Haystack scale stress test |
+
+### MCP Server (`mcp_config.json`) & SDK Examples
+
+```json
+{
+  "mcpServers": {
+    "taintgraph": {
+      "command": "taintgraph-mcp",
+      "args": ["--db", "data/session.rl"],
+      "env": { "TAINTGRAPH_DB": "data/session.rl" }
+    }
+  }
+}
+```
+
+- [examples/openai_agent_guard.py](file:///e:/TaintGraph/taintgraph/examples/openai_agent_guard.py) — Drop-in `TaintSession` + `@session.guard` pre-execution blocking.
+- [examples/langchain_callback.py](file:///e:/TaintGraph/taintgraph/examples/langchain_callback.py) — `TaintGraphCallbackHandler` (`on_chain_start`, `on_tool_start`, `on_tool_end`).
+- [examples/custom_policy.yaml](file:///e:/TaintGraph/taintgraph/examples/custom_policy.yaml) — Declarative YAML Policy-as-Code with allowlisted sinks and custom Cypher rules.
+
+## Where the data lives
+
+- [data/demo_incident.rl](file:///e:/TaintGraph/taintgraph/data/demo_incident.rl) — Incident 1: Multi-Agent Prompt Injection (`13` nodes, `12` edges, `7` findings).
+- [data/covert_exfil.rl](file:///e:/TaintGraph/taintgraph/data/covert_exfil.rl) — Incident 2: Covert File-Staged Exfiltration ingested from [data/sample_trace.jsonl](file:///e:/TaintGraph/taintgraph/data/sample_trace.jsonl) (`13` nodes, `13` edges, `8` findings).
+- [data/fleet_forensics.rl](file:///e:/TaintGraph/taintgraph/data/fleet_forensics.rl) — Incident 3: Merged Fleet Forensics across both incidents (`26` nodes, `45` edges, `16` findings including `CROSS_SESSION_CAMPAIGN`).
+- [web/demo_graph.json](file:///e:/TaintGraph/taintgraph/web/demo_graph.json), [web/covert_graph.json](file:///e:/TaintGraph/taintgraph/web/covert_graph.json), [web/fleet_graph.json](file:///e:/TaintGraph/taintgraph/web/fleet_graph.json) — Static JSON snapshots powering the GitHub Pages explorer in [web/index.html](file:///e:/TaintGraph/taintgraph/web/index.html).

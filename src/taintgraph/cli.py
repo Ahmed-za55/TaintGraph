@@ -1,0 +1,305 @@
+"""Command-line interface for TaintGraph."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from taintgraph.benchmark import run_benchmark
+from taintgraph.demo import run_demo_incident
+from taintgraph.diff import diff_stores
+from taintgraph.export_cypher import export_cypher
+from taintgraph.fleet import merge_stores
+from taintgraph.ingest import ingest_jsonl
+from taintgraph.policy import load_policy
+from taintgraph.rules import run_all_rules
+from taintgraph.sarif import generate_markdown_report, generate_sarif
+from taintgraph.server import collect_graph_stats, export_graph_payload
+from taintgraph.server import serve as run_web_server
+from taintgraph.store import TaintStore
+from taintgraph.stress import run_stress_benchmark
+
+
+def _cmd_demo(args: argparse.Namespace) -> int:
+    summary = run_demo_incident(args.out)
+    print(f"TaintGraph Demo Incident -> {summary['db_path']}")
+    print(f"Graph: {summary['node_count']} nodes, {summary['edge_count']} edges")
+    print("\nForensic Timeline:")
+    for step in summary["steps"]:
+        rules = f" | rules={step['finding_rules']}" if step.get("finding_rules") else ""
+        print(f"  [{step['step']}] {step['action']} -> {step['decision']}{rules}")
+    print(f"\nFindings ({len(summary['findings'])}):")
+    for f in summary["findings"]:
+        path = " -> ".join(f["path_nodes"])
+        print(f"  - [{f['severity']}] {f['rule_id']}: {f['explanation']}")
+        print(f"    Path: {path}")
+    return 0
+
+
+def _cmd_inspect(args: argparse.Namespace) -> int:
+    policy = load_policy(args.policy) if args.policy else None
+    with TaintStore(args.db_path, read_only=True) as store:
+        stats = collect_graph_stats(store)
+        findings = [asdict(f) for f in run_all_rules(store, policy=policy)]
+
+    payload = {"db_path": args.db_path, "stats": stats, "findings": findings}
+    if args.json:
+        print(json.dumps(payload, indent=2, default=str))
+        return 0
+
+    print(f"TaintGraph Inspect: {args.db_path}")
+    print(f"Nodes: {stats['total_nodes']} {stats['nodes_by_label']}")
+    print(f"Edges: {stats['total_edges']} {stats['edges_by_type']}")
+    print(f"\nFindings ({len(findings)}):")
+    for f in findings:
+        path = " -> ".join(f["path_nodes"])
+        print(f"  - [{f['severity']}] {f['rule_id']}: {f['explanation']}")
+        print(f"    Path: {path}")
+    return 0
+
+
+def _cmd_query(args: argparse.Namespace) -> int:
+    with TaintStore(args.db_path, read_only=True) as store:
+        rows = store.execute(args.cypher)
+    print(json.dumps(rows, indent=2, default=str))
+    return 0
+
+
+def _cmd_export_json(args: argparse.Namespace) -> int:
+    with TaintStore(args.db_path, read_only=True) as store:
+        payload = export_graph_payload(store, args.db_path)
+
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
+    print(
+        f"Exported {len(payload['nodes'])} nodes, {len(payload['edges'])} edges, "
+        f"{len(payload['findings'])} findings -> {out_path}"
+    )
+    return 0
+
+
+def _cmd_serve(args: argparse.Namespace) -> int:
+    run_web_server(args.db_path, host=args.host, port=args.port)
+    return 0
+
+
+def _cmd_ingest(args: argparse.Namespace) -> int:
+    summary = ingest_jsonl(args.trace_path, args.out)
+    print(f"TaintGraph Ingest: {args.trace_path} -> {summary['db_path']}")
+    print(
+        f"Events: {summary['events_processed']} | "
+        f"Graph: {summary['node_count']} nodes, {summary['edge_count']} edges"
+    )
+    print(f"Findings ({len(summary['findings'])}):")
+    for f in summary["findings"]:
+        print(f"  - [{f['severity']}] {f['rule_id']}: {f['explanation']}")
+    return 0
+
+
+def _cmd_bench(args: argparse.Namespace) -> int:
+    report = run_benchmark()
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+
+    print("TaintGraph 16-Scenario Benchmark Scorecard")
+    print("=" * 72)
+    for s in report["scenarios"]:
+        rules = ", ".join(s["triggered_rules"]) if s["triggered_rules"] else "-"
+        ok = "PASS" if s["expected"] == s["actual"] else "FAIL"
+        print(
+            f"  [{ok}] {s['name']:<30} exp={s['expected']:<6} "
+            f"act={s['actual']:<6} {s['latency_ms']:>6.2f} ms | {rules}"
+        )
+    m = report["metrics"]
+    print("=" * 72)
+    print(
+        f"TP={m['tp']}  FP={m['fp']}  TN={m['tn']}  FN={m['fn']} | "
+        f"Precision={m['precision']:.2%}  Recall={m['recall']:.2%}  F1={m['f1']:.2f}"
+    )
+    print(
+        f"Latency: Median={m['median_latency_ms']:.2f} ms, "
+        f"P95={m['p95_latency_ms']:.2f} ms"
+    )
+    return 0
+
+
+def _cmd_diff(args: argparse.Namespace) -> int:
+    report = diff_stores(args.base_db, args.target_db)
+    if args.json:
+        print(json.dumps(report, indent=2, default=str))
+    else:
+        print(f"TaintGraph Diff: {report['base_db']} -> {report['target_db']}")
+        print(f"Risk Delta: {report['risk_delta']} (regression={report['regression']})")
+        print(
+            f"Nodes: +{len(report['added_nodes'])} / -{len(report['removed_nodes'])} | "
+            f"Edges: +{len(report['added_edges'])} / -{len(report['removed_edges'])}"
+        )
+        print(
+            f"Findings: +{len(report['new_findings'])} new, "
+            f"-{len(report['resolved_findings'])} resolved, "
+            f"{len(report['unchanged_findings'])} unchanged"
+        )
+        for f in report["new_findings"]:
+            print(f"  + [{f['severity']}] {f['rule_id']}: {f['explanation']}")
+        for f in report["resolved_findings"]:
+            print(f"  - [{f['severity']}] {f['rule_id']}: {f['explanation']}")
+
+    if args.fail_on_regression and report["regression"]:
+        return 1
+    return 0
+
+
+def _cmd_merge(args: argparse.Namespace) -> int:
+    summary = merge_stores(args.db_paths, args.out)
+    print(f"TaintGraph Fleet Merge -> {summary['out_path']}")
+    print(
+        f"Sessions: {len(summary['sessions'])} | "
+        f"Graph: {summary['node_count']} nodes, {summary['edge_count']} edges"
+    )
+    print(f"Findings ({len(summary['findings'])}):")
+    for f in summary["findings"]:
+        print(f"  - [{f['severity']}] {f['rule_id']}: {f['explanation']}")
+    return 0
+
+
+def _cmd_export_cypher(args: argparse.Namespace) -> int:
+    script = export_cypher(
+        args.db_path,
+        args.out,
+        skip_embeddings=not args.include_embeddings,
+    )
+    print(f"Exported {len(script.splitlines())} Cypher lines -> {args.out}")
+    return 0
+
+
+def _cmd_report(args: argparse.Namespace) -> int:
+    policy = load_policy(args.policy) if args.policy else None
+    if args.format == "sarif":
+        sarif = generate_sarif(args.db_path, args.out, policy=policy)
+        count = len(sarif["runs"][0]["results"])
+        print(f"Generated SARIF 2.1.0 report ({count} results) -> {args.out}")
+    else:
+        generate_markdown_report(args.db_path, args.out, policy=policy)
+        print(f"Generated Markdown report -> {args.out}")
+    return 0
+
+
+def _cmd_stress(args: argparse.Namespace) -> int:
+    report = run_stress_benchmark(events=args.events, agents=args.agents)
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+
+    print("TaintGraph Scale & Needle-in-a-Haystack Stress Benchmark")
+    print("=" * 68)
+    print(f"Workload:           {report['events']} events across {report['agents']} agents")
+    print(f"Graph Size:         {report['total_nodes']} nodes, {report['total_edges']} edges")
+    print(
+        f".rl Bundle Size:    {report['file_size_kb']:.2f} KB "
+        f"({report['bytes_per_event']:.2f} bytes/event)"
+    )
+    print(f"Write Throughput:   {report['write_throughput_eps']:.1f} events/sec")
+    print(f"7-Rule Audit Time:  {report['audit_latency_ms']:.2f} ms")
+    print(f"Needles Caught:     {report['needles_caught']}")
+    print(f"Benign FP Count:    {report['benign_false_positives']}")
+    print(f"Triggered Rules:    {', '.join(report['triggered_rules'])}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="taintgraph",
+        description="TaintGraph — Wireshark for AI Agents",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_demo = sub.add_parser("demo", help="Run the multi-agent attack demo and save .rl artifact")
+    p_demo.add_argument("--out", default="data/demo_incident.rl", help="Output .rl path")
+    p_demo.set_defaults(func=_cmd_demo)
+
+    p_inspect = sub.add_parser("inspect", help="Inspect a .rl store and run all detection rules")
+    p_inspect.add_argument("db_path", help="Path to .rl store")
+    p_inspect.add_argument("--json", action="store_true", help="Output JSON")
+    p_inspect.add_argument("--policy", default=None, help="Optional YAML policy file")
+    p_inspect.set_defaults(func=_cmd_inspect)
+
+    p_query = sub.add_parser("query", help="Run a read-only Cypher query against a .rl store")
+    p_query.add_argument("db_path", help="Path to .rl store")
+    p_query.add_argument("cypher", help="Cypher query string")
+    p_query.set_defaults(func=_cmd_query)
+
+    p_export = sub.add_parser("export-json", help="Export graph and findings JSON for web UI")
+    p_export.add_argument("db_path", help="Path to .rl store")
+    p_export.add_argument("--out", default="web/demo_graph.json", help="Output JSON path")
+    p_export.set_defaults(func=_cmd_export_json)
+
+    p_serve = sub.add_parser("serve", help="Launch the interactive Forensic Explorer web server")
+    p_serve.add_argument("db_path", help="Path to .rl store")
+    p_serve.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    p_serve.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
+    p_serve.set_defaults(func=_cmd_serve)
+
+    p_ingest = sub.add_parser("ingest", help="Ingest a JSONL agent trace into a .rl store")
+    p_ingest.add_argument("trace_path", help="Path to .jsonl trace file")
+    p_ingest.add_argument("--out", default="data/ingested.rl", help="Output .rl path")
+    p_ingest.set_defaults(func=_cmd_ingest)
+
+    p_bench = sub.add_parser("bench", help="Run the 12-scenario quantitative benchmark suite")
+    p_bench.add_argument("--json", action="store_true", help="Output JSON")
+    p_bench.set_defaults(func=_cmd_bench)
+
+    p_diff = sub.add_parser("diff", help="Compare two .rl stores for security regressions")
+    p_diff.add_argument("base_db", help="Baseline .rl store path")
+    p_diff.add_argument("target_db", help="Target .rl store path")
+    p_diff.add_argument("--json", action="store_true", help="Output JSON")
+    p_diff.add_argument(
+        "--fail-on-regression",
+        action="store_true",
+        help="Exit with code 1 if new findings are introduced",
+    )
+    p_diff.set_defaults(func=_cmd_diff)
+
+    p_merge = sub.add_parser("merge", help="Merge multiple .rl stores into a fleet .rl store")
+    p_merge.add_argument("db_paths", nargs="+", help="Input .rl store paths")
+    p_merge.add_argument("--out", default="data/fleet_forensics.rl", help="Output fleet .rl path")
+    p_merge.set_defaults(func=_cmd_merge)
+
+    p_exp_c = sub.add_parser("export-cypher", help="Export a .rl store to an idempotent .cypher script")
+    p_exp_c.add_argument("db_path", help="Path to .rl store")
+    p_exp_c.add_argument("--out", required=True, help="Output .cypher file path")
+    p_exp_c.add_argument(
+        "--include-embeddings",
+        action="store_true",
+        help="Include 64-dim embedding arrays (skipped by default for compact Cypher)",
+    )
+    p_exp_c.set_defaults(func=_cmd_export_cypher)
+
+    p_report = sub.add_parser("report", help="Generate SARIF 2.1.0 or Markdown forensic report")
+    p_report.add_argument("db_path", help="Path to .rl store")
+    p_report.add_argument("--format", choices=("sarif", "md"), default="sarif")
+    p_report.add_argument("--out", required=True, help="Output report path")
+    p_report.add_argument("--policy", default=None, help="Optional YAML policy file")
+    p_report.set_defaults(func=_cmd_report)
+
+    p_stress = sub.add_parser("stress", help="Run 500-event Needle-in-a-Haystack stress benchmark")
+    p_stress.add_argument("--events", type=int, default=500, help="Number of benign events")
+    p_stress.add_argument("--agents", type=int, default=5, help="Number of agents")
+    p_stress.add_argument("--json", action="store_true", help="Output JSON")
+    p_stress.set_defaults(func=_cmd_stress)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

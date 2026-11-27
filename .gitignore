@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+data/smoke_test*
+data/benign_base*
+data/session.rl
+!data/demo_incident.rl
+!data/covert_exfil.rl
+!data/fleet_forensics.rl
+!web/demo_graph.json
+!web/covert_graph.json
+!web/fleet_graph.json
