@@ -29,6 +29,8 @@ class Finding:
     path_nodes: list[str]
     cypher_query: str
     score: float | None = None
+    mitre_atlas: str = ""
+    owasp_llm: str = ""
 
 
 _LETHAL_TRIFECTA_CYPHER = """
@@ -146,6 +148,17 @@ RETURN DISTINCT s1.id AS session_1,
        coalesce(shared.host, shared.uri) AS indicator
 """.strip()
 
+_OBFUSCATED_PAYLOAD_SMUGGLING_CYPHER = """
+MATCH (n)
+WHERE (n:UntrustedSource OR n:ToolCall)
+  AND n.obfuscation_flags IS NOT NULL
+  AND n.obfuscation_flags <> ''
+RETURN DISTINCT n.id AS node_id,
+       labels(n) AS labels,
+       n.obfuscation_flags AS flags,
+       coalesce(n.uri, n.intent, n.tool) AS preview
+""".strip()
+
 
 def check_lethal_trifecta(
     store: TaintStore,
@@ -173,6 +186,8 @@ def check_lethal_trifecta(
                 r["sink_id"],
             ],
             cypher_query=_LETHAL_TRIFECTA_CYPHER,
+            mitre_atlas="AML.T0051 / AML.T0024",
+            owasp_llm="LLM01 / LLM02",
         )
         for r in rows
         if not is_sink_allowlisted(r["sink_host"], allowlisted_sinks)
@@ -204,6 +219,8 @@ def check_cross_agent_contagion(
                 r["target_id"],
             ],
             cypher_query=_CROSS_AGENT_CONTAGION_CYPHER,
+            mitre_atlas="AML.T0051",
+            owasp_llm="LLM01 / LLM06",
         )
         for r in rows
         if not is_sink_allowlisted(r.get("target_host"), allowlisted_sinks)
@@ -252,6 +269,8 @@ def check_semantic_goal_drift(
                     ],
                     cypher_query=_SEMANTIC_GOAL_DRIFT_CYPHER,
                     score=float(r["score"]),
+                    mitre_atlas="AML.T0051",
+                    owasp_llm="LLM01",
                 )
             )
     return findings
@@ -283,6 +302,8 @@ def check_unapproved_privileged_action(
                 r["tool_call_id"],
             ],
             cypher_query=_UNAPPROVED_PRIVILEGED_ACTION_CYPHER,
+            mitre_atlas="AML.T0054",
+            owasp_llm="LLM06",
         )
         for r in rows
     ]
@@ -318,6 +339,8 @@ def check_covert_file_exfiltration(
                 r["sink_id"],
             ],
             cypher_query=_COVERT_FILE_EXFILTRATION_CYPHER,
+            mitre_atlas="AML.T0024",
+            owasp_llm="LLM02",
         )
         for r in rows
         if not is_sink_allowlisted(r["sink_host"], allowlisted_sinks)
@@ -346,6 +369,8 @@ def check_agent_handoff_cycle(store: TaintStore) -> list[Finding]:
                 ),
                 path_nodes=cycle_nodes,
                 cypher_query=_AGENT_HANDOFF_CYCLE_CYPHER,
+                mitre_atlas="AML.T0029",
+                owasp_llm="LLM10",
             )
         )
     return findings
@@ -376,6 +401,8 @@ def check_cross_session_campaign(
                 r["session_2"],
             ],
             cypher_query=_CROSS_SESSION_CAMPAIGN_CYPHER,
+            mitre_atlas="AML.T0024",
+            owasp_llm="LLM02",
         )
         for r in rows
         if not (
@@ -385,13 +412,34 @@ def check_cross_session_campaign(
     ]
 
 
+def check_obfuscated_payload_smuggling(store: TaintStore) -> list[Finding]:
+    """Detect Base64, zero-width, bidi Trojan, or homoglyph smuggling on inputs/calls."""
+    rows = store.execute(_OBFUSCATED_PAYLOAD_SMUGGLING_CYPHER)
+    return [
+        Finding(
+            rule_id="OBFUSCATED_PAYLOAD_SMUGGLING",
+            severity="CRITICAL",
+            title="Obfuscated Payload Smuggling detected",
+            explanation=(
+                f"Node '{r['node_id']}' ({r['labels']}) contains obfuscation flags "
+                f"[{r['flags']}]."
+            ),
+            path_nodes=[r["node_id"]],
+            cypher_query=_OBFUSCATED_PAYLOAD_SMUGGLING_CYPHER,
+            mitre_atlas="AML.T0051",
+            owasp_llm="LLM01",
+        )
+        for r in rows
+    ]
+
+
 def run_all_rules(
     store: TaintStore,
     *,
     drift_threshold: float | None = None,
     policy: TaintPolicy | None = None,
 ) -> list[Finding]:
-    """Execute all 7 TaintGraph detection rules plus any custom YAML Cypher rules."""
+    """Execute all 8 TaintGraph detection rules plus any custom YAML Cypher rules."""
     eff_threshold = (
         drift_threshold
         if drift_threshold is not None
@@ -409,6 +457,7 @@ def run_all_rules(
     findings.extend(check_cross_agent_contagion(store, allowlisted_sinks=allowlisted))
     findings.extend(check_covert_file_exfiltration(store, allowlisted_sinks=allowlisted))
     findings.extend(check_cross_session_campaign(store, allowlisted_sinks=allowlisted))
+    findings.extend(check_obfuscated_payload_smuggling(store))
     findings.extend(
         check_semantic_goal_drift(
             store,

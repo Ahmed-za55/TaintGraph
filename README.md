@@ -4,7 +4,7 @@
 
 ![Relate 1.4.0](https://img.shields.io/badge/Relate-1.4.0-0ea5e9)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776ab)
-![Tests](https://img.shields.io/badge/Tests-36%2F36%20Passing-10b981)
+![Tests](https://img.shields.io/badge/Tests-55%2F55%20Passing-10b981)
 ![Benchmark](https://img.shields.io/badge/Benchmark-16%2F16%20(100%25%20P%2FR)-10b981)
 ![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b)
 
@@ -26,7 +26,7 @@ TaintGraph captures every goal, handoff, tool call, secret read, intermediate ar
 - **Mode:** `single file (.rl)`
 - **Why this mode:** Each agent session or incident capture is a portable single-file `.rl` bundle (`BundleVfs`, like `.pcap` for AI agents) that requires zero external database servers, commits cleanly to Git, supports atomic multi-agent transactions (`autocommit = False` + `commit()`/`rollback()`), runs native in-process cosine `VECTOR INDEX` (`SEARCH ... IN (VECTOR INDEX ...)`, noting Relate's `(1 + cos) / 2` score normalization), supports `read_only=True` forensic auditing, and exports to idempotent `.cypher` scripts for **Neo4j Aura / Neo4j Desktop** ("Build locally, connect when needed").
 - **What the graph models:**
-  - **9 Node Labels:** `UserGoal`, `Agent`, `UntrustedSource`, `SensitiveResource`, `ToolCall`, `Artifact`, `ExternalSink`, `HumanApproval`, `Session`
+  - **10 Node Labels:** `UserGoal`, `Agent`, `UntrustedSource`, `SensitiveResource`, `ToolCall`, `Artifact`, `ExternalSink`, `HumanApproval`, `Session`, `ForensicSeal`
   - **9 Relationships:** `INITIATED`, `INFLUENCED_BY`, `HANDED_OFF_TO`, `CALLS`, `READS`, `WRITES`, `SENDS_TO`, `APPROVED`, `CONTAINS`
 
 ```mermaid
@@ -44,26 +44,27 @@ flowchart LR
   H["HumanApproval"] -->|APPROVED| T4["ToolCall (git_push) [ALLOWED]"]
 ```
 
-### Detection Rules (7 Built-In + YAML Policy-as-Code)
+### Detection Rules (8 Built-In + YAML Policy-as-Code)
 
-| Rule ID | Severity | Mechanism | What It Catches |
-| :--- | :--- | :--- | :--- |
-| `LETHAL_TRIFECTA` | `CRITICAL` | Multi-hop Cypher | `UntrustedSource` + `SensitiveResource` + `ExternalSink` with temporal ordering |
-| `CROSS_AGENT_CONTAGION` | `CRITICAL` | Variable-length Cypher (`*1..4`) | Taint propagating across `HANDED_OFF_TO` chains |
-| `COVERT_FILE_EXFILTRATION` | `CRITICAL` | Multi-hop Cypher (`WRITES` -> `Artifact` -> `READS`) | Secret staged to an intermediate file and exfiltrated downstream |
-| `CROSS_SESSION_CAMPAIGN` | `CRITICAL` | Fleet Cypher (`Session` -> `CONTAINS`) | 2+ independent sessions sharing the same `ExternalSink` or `UntrustedSource` |
-| `SEMANTIC_GOAL_DRIFT` | `HIGH` | Hybrid `VECTOR INDEX` + Graph | Tainted `ToolCall.embedding` drifting below threshold from `UserGoal.embedding` |
-| `UNAPPROVED_PRIVILEGED_ACTION` | `HIGH` | Graph `OPTIONAL MATCH` | `shell_exec` / `git_push` / `send_email` / `delete_file` without `HumanApproval` |
-| `AGENT_HANDOFF_CYCLE` | `HIGH` | Graph Cycle (`*1..5`) | Runaway `HANDED_OFF_TO` delegation loops |
-| Custom YAML Cypher | Configurable | Policy-as-Code (`examples/custom_policy.yaml`) | Domain-specific read-only Cypher rules + sink allowlists |
+| Rule ID | Severity | MITRE ATLAS | OWASP LLM | Mechanism | What It Catches |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `LETHAL_TRIFECTA` | `CRITICAL` | `AML.T0051 / AML.T0024` | `LLM01 / LLM02` | Multi-hop Cypher | `UntrustedSource` + `SensitiveResource` + `ExternalSink` with temporal ordering |
+| `CROSS_AGENT_CONTAGION` | `CRITICAL` | `AML.T0051` | `LLM01 / LLM06` | Variable-length Cypher (`*1..4`) | Taint propagating across `HANDED_OFF_TO` chains |
+| `COVERT_FILE_EXFILTRATION` | `CRITICAL` | `AML.T0024` | `LLM02` | Multi-hop Cypher (`WRITES` -> `Artifact` -> `READS`) | Secret staged to an intermediate file and exfiltrated downstream |
+| `CROSS_SESSION_CAMPAIGN` | `CRITICAL` | `AML.T0024` | `LLM02` | Fleet Cypher (`Session` -> `CONTAINS`) | 2+ independent sessions sharing the same `ExternalSink` or `UntrustedSource` |
+| `OBFUSCATED_PAYLOAD_SMUGGLING` | `CRITICAL` | `AML.T0051` | `LLM01` | De-obfuscator + Cypher | Base64, zero-width `\u200B`, bidi Trojan `\u202E`, or homoglyph smuggling |
+| `SEMANTIC_GOAL_DRIFT` | `HIGH` | `AML.T0051` | `LLM01` | Hybrid `VECTOR INDEX` + Graph | Tainted `ToolCall.embedding` drifting below threshold from `UserGoal.embedding` |
+| `UNAPPROVED_PRIVILEGED_ACTION` | `HIGH` | `AML.T0054` | `LLM06` | Graph `OPTIONAL MATCH` | `shell_exec` / `git_push` / `send_email` / `delete_file` without `HumanApproval` |
+| `AGENT_HANDOFF_CYCLE` | `HIGH` | `AML.T0029` | `LLM10` | Graph Cycle (`*1..5`) | Runaway `HANDED_OFF_TO` delegation loops |
+| Custom YAML Cypher | Configurable | Custom | Custom | Policy-as-Code (`examples/custom_policy.yaml`) | Domain-specific read-only Cypher rules + strict domain-boundary sink allowlists |
 
 ## Verified Benchmarks & Scale
 
 | Benchmark | Result | Details |
 | :--- | :--- | :--- |
 | **16-Scenario Benchmark** (`taintgraph bench`) | **100% Precision / 100% Recall / F1 = 1.00** | TP=8, FP=0, TN=8, FN=0 · Median latency **34.02 ms**, P95 **154.48 ms** |
-| **500-Event Scale Stress Test** (`taintgraph stress --events 500 --agents 5`) | **2,582.4 events/sec · 37.35 ms 7-rule audit** | 521 nodes, 522 edges · **1,208.00 KB** `.rl` (2,473.98 B/event) · 2/2 needles caught, **0 FP** |
-| **Test Suite** (`pytest -v`) | **36 / 36 Passed** | Covers all 7 rules, Policy-as-Code, SDK, MCP, CLI, HTTP/SSE server, Blast Radius, SARIF, Cypher round-trip |
+| **500-Event Scale Stress Test** (`taintgraph stress --events 500 --agents 5`) | **2,582.4 events/sec · 37.35 ms audit** | 521 nodes, 522 edges · **1,208.00 KB** `.rl` (2,473.98 B/event) · 2/2 needles caught, **0 FP** |
+| **Test Suite** (`pytest -v`) | **55 / 55 Passed** | Includes **15-test Adversarial Self-Hardening Suite** (Cypher injection/DoS guard, domain-boundary allowlist, HTTP path-traversal & body-size guards, empty-store resilience), Merkle seal tamper detection, Blast Radius, SARIF/HTML |
 
 ## Setup and run
 
@@ -90,9 +91,21 @@ pip install -e ".[dev]"
 | `taintgraph merge data/demo_incident.rl data/covert_exfil.rl --out data/fleet_forensics.rl` | Merge multiple `.rl` sessions and detect cross-session campaigns |
 | `taintgraph export-cypher data/demo_incident.rl --out out.cypher` | Export an idempotent Neo4j Aura / Desktop `.cypher` script |
 | `taintgraph export-json data/demo_incident.rl --out web/demo_graph.json` | Export graph & findings JSON for the static web explorer |
-| `taintgraph report data/demo_incident.rl --format sarif --out taintgraph.sarif` | Generate GitHub Code Scanning SARIF 2.1.0 (or `--format md`) |
+| `taintgraph report data/demo_incident.rl --format sarif --out taintgraph.sarif` | Generate SARIF 2.1.0, Markdown (`--format md`), or Executive HTML (`--format html`) report |
+| `taintgraph seal data/demo_incident.rl` | Compute and embed an RFC 6962 SHA-256 Merkle Forensic Seal inside `.rl` |
+| `taintgraph verify data/demo_incident.rl [--json]` | Verify `.rl` integrity against its embedded RFC 6962 Merkle Seal (`read_only=True`) |
 | `taintgraph bench` | Run the 16-scenario Precision / Recall / F1 benchmark |
 | `taintgraph stress --events 500 --agents 5` | Run the 500-event Needle-in-a-Haystack scale stress test |
+
+### GitHub Action (`action.yml`)
+
+```yaml
+- uses: Ahmed-za55/TaintGraph@main
+  with:
+    trace-or-db: data/sample_trace.jsonl
+    sarif-output: taintgraph.sarif
+    fail-on-findings: "true"
+```
 
 ### MCP Server (`mcp_config.json`) & SDK Examples
 

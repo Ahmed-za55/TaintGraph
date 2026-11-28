@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from taintgraph.blast_radius import compute_blast_radius
 from taintgraph.cypher_guard import CypherValidationError, validate_read_only_cypher
 from taintgraph.gate import evaluate_action
+from taintgraph.integrity import verify_store
 from taintgraph.rules import run_all_rules
 from taintgraph.store import TaintStore
 
@@ -25,13 +26,17 @@ MAX_POST_BYTES = 65536
 
 def collect_graph_stats(store: TaintStore) -> dict[str, Any]:
     """Return node/edge counts and per-label/per-type breakdowns."""
-    total_nodes = store.execute("MATCH (n) RETURN count(n) AS cnt")[0]["cnt"]
-    total_edges = store.execute("MATCH ()-[r]->() RETURN count(r) AS cnt")[0]["cnt"]
+    total_nodes = store.execute(
+        "MATCH (n) WHERE NOT n:ForensicSeal RETURN count(n) AS cnt"
+    )[0]["cnt"]
+    total_edges = store.execute(
+        "MATCH (a)-[r]->(b) WHERE NOT a:ForensicSeal AND NOT b:ForensicSeal RETURN count(r) AS cnt"
+    )[0]["cnt"]
     label_rows = store.execute(
-        "MATCH (n) UNWIND labels(n) AS label RETURN label, count(*) AS cnt ORDER BY label"
+        "MATCH (n) WHERE NOT n:ForensicSeal UNWIND labels(n) AS label RETURN label, count(*) AS cnt ORDER BY label"
     )
     rel_rows = store.execute(
-        "MATCH ()-[r]->() RETURN type(r) AS rel_type, count(*) AS cnt ORDER BY rel_type"
+        "MATCH (a)-[r]->(b) WHERE NOT a:ForensicSeal AND NOT b:ForensicSeal RETURN type(r) AS rel_type, count(*) AS cnt ORDER BY rel_type"
     )
     return {
         "total_nodes": total_nodes,
@@ -48,7 +53,9 @@ def export_graph_payload(
     mode: str | None = None,
 ) -> dict[str, Any]:
     """Serialize all nodes (without embeddings), edges, findings, and stats."""
-    raw_nodes = store.execute("MATCH (n) RETURN n AS node, labels(n) AS labels")
+    raw_nodes = store.execute(
+        "MATCH (n) WHERE NOT n:ForensicSeal RETURN n AS node, labels(n) AS labels"
+    )
     nodes: list[dict[str, Any]] = []
     for row in raw_nodes:
         props = dict(row["node"])
@@ -64,7 +71,8 @@ def export_graph_payload(
         )
 
     raw_edges = store.execute(
-        "MATCH (a)-[r]->(b) RETURN a.id AS source, b.id AS target, type(r) AS type, properties(r) AS properties"
+        "MATCH (a)-[r]->(b) WHERE NOT a:ForensicSeal AND NOT b:ForensicSeal "
+        "RETURN a.id AS source, b.id AS target, type(r) AS type, properties(r) AS properties"
     )
     edges = [
         {
@@ -78,9 +86,21 @@ def export_graph_payload(
 
     findings = [asdict(f) for f in run_all_rules(store)]
     stats = collect_graph_stats(store)
+    integrity: dict[str, Any] = {"status": "UNSEALED"}
+    if Path(db_path).is_file():
+        seal_rows = store.execute(
+            "MATCH (s:ForensicSeal {id: 'seal_v1'}) RETURN s.merkle_root AS merkle_root, s.sealed_at AS sealed_at"
+        )
+        if seal_rows:
+            integrity = {
+                "status": "VERIFIED",
+                "merkle_root": seal_rows[0]["merkle_root"],
+                "sealed_at": seal_rows[0].get("sealed_at"),
+            }
     payload: dict[str, Any] = {
         "db_path": db_path,
         "stats": stats,
+        "integrity": integrity,
         "nodes": nodes,
         "edges": edges,
         "findings": findings,

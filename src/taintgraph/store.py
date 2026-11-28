@@ -8,6 +8,7 @@ from typing import Any, Iterator
 
 import relate
 
+from taintgraph.deobfuscator import scan_obfuscation
 from taintgraph.embedder import embed_text
 from taintgraph.schema import SCHEMA_CONSTRAINTS, VECTOR_INDEX_STATEMENTS
 
@@ -132,18 +133,27 @@ class TaintStore:
         intent: str | None = None,
     ) -> None:
         """Record that an agent ingested content from an UntrustedSource."""
+        src_flags = ",".join(scan_obfuscation(uri))
         with self.transaction() as conn:
             conn.execute(
                 """
                 MATCH (a:Agent {id: $agent_id})
                 MERGE (u:UntrustedSource {id: $source_id})
-                SET u.uri = $uri
+                SET u.uri = $uri,
+                    u.obfuscation_flags = $src_flags
                 MERGE (a)-[:INFLUENCED_BY {ts: $ts}]->(u)
                 """,
-                {"agent_id": agent_id, "source_id": source_id, "uri": uri, "ts": ts},
+                {
+                    "agent_id": agent_id,
+                    "source_id": source_id,
+                    "uri": uri,
+                    "src_flags": src_flags,
+                    "ts": ts,
+                },
             )
             if tool_call_id is not None:
                 call_intent = intent if intent is not None else f"{tool} {uri}"
+                call_flags = ",".join(scan_obfuscation(call_intent))
                 conn.execute(
                     """
                     MATCH (a:Agent {id: $agent_id})
@@ -152,6 +162,7 @@ class TaintStore:
                         t.ts = $ts,
                         t.intent = $intent,
                         t.status = 'ALLOWED',
+                        t.obfuscation_flags = $call_flags,
                         t.embedding = $embedding
                     MERGE (a)-[:CALLS]->(t)
                     """,
@@ -161,6 +172,7 @@ class TaintStore:
                         "tool": tool,
                         "ts": ts,
                         "intent": call_intent,
+                        "call_flags": call_flags,
                         "embedding": embed_text(call_intent),
                     },
                 )
@@ -252,6 +264,7 @@ class TaintStore:
         """Record a ToolCall and optional ExternalSink target."""
         call_intent = intent if intent is not None else tool
         vec = embedding if embedding is not None else embed_text(call_intent)
+        call_flags = ",".join(scan_obfuscation(call_intent))
         with self.transaction() as conn:
             conn.execute(
                 """
@@ -261,6 +274,7 @@ class TaintStore:
                     t.ts = $ts,
                     t.intent = $intent,
                     t.status = $status,
+                    t.obfuscation_flags = $call_flags,
                     t.embedding = $embedding
                 MERGE (a)-[:CALLS]->(t)
                 """,
@@ -271,6 +285,7 @@ class TaintStore:
                     "ts": ts,
                     "intent": call_intent,
                     "status": status,
+                    "call_flags": call_flags,
                     "embedding": vec,
                 },
             )

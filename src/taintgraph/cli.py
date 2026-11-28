@@ -16,9 +16,10 @@ from taintgraph.diff import diff_stores
 from taintgraph.export_cypher import export_cypher
 from taintgraph.fleet import merge_stores
 from taintgraph.ingest import ingest_jsonl
+from taintgraph.integrity import seal_store, verify_store
 from taintgraph.policy import load_policy
 from taintgraph.rules import run_all_rules
-from taintgraph.sarif import generate_markdown_report, generate_sarif
+from taintgraph.sarif import generate_html_report, generate_markdown_report, generate_sarif
 from taintgraph.server import collect_graph_stats, export_graph_payload
 from taintgraph.server import serve as run_web_server
 from taintgraph.store import TaintStore
@@ -190,10 +191,31 @@ def _cmd_report(args: argparse.Namespace) -> int:
         sarif = generate_sarif(args.db_path, args.out, policy=policy)
         count = len(sarif["runs"][0]["results"])
         print(f"Generated SARIF 2.1.0 report ({count} results) -> {args.out}")
+    elif args.format == "html":
+        generate_html_report(args.db_path, args.out, policy=policy)
+        print(f"Generated Executive HTML report -> {args.out}")
     else:
         generate_markdown_report(args.db_path, args.out, policy=policy)
         print(f"Generated Markdown report -> {args.out}")
     return 0
+
+
+def _cmd_seal(args: argparse.Namespace) -> int:
+    res = seal_store(args.db_path)
+    print(f"Sealed {res['db_path']} ({res['algorithm']})")
+    print(f"Merkle Root: {res['merkle_root']} ({res['leaf_count']} leaves)")
+    return 0
+
+
+def _cmd_verify(args: argparse.Namespace) -> int:
+    res = verify_store(args.db_path)
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        print(f"TaintGraph Seal Verify: {res['db_path']} -> {res['status']}")
+        print(f"Expected Root: {res['expected_root']}")
+        print(f"Computed Root: {res['computed_root']} ({res['leaf_count']} leaves)")
+    return 0 if res["status"] == "VERIFIED" else 1
 
 
 def _cmd_stress(args: argparse.Namespace) -> int:
@@ -304,12 +326,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_exp_c.set_defaults(func=_cmd_export_cypher)
 
-    p_report = sub.add_parser("report", help="Generate SARIF 2.1.0 or Markdown forensic report")
+    p_report = sub.add_parser("report", help="Generate SARIF 2.1.0, HTML, or Markdown forensic report")
     p_report.add_argument("db_path", help="Path to .rl store")
-    p_report.add_argument("--format", choices=("sarif", "md"), default="sarif")
+    p_report.add_argument("--format", choices=("sarif", "md", "html"), default="sarif")
     p_report.add_argument("--out", required=True, help="Output report path")
     p_report.add_argument("--policy", default=None, help="Optional YAML policy file")
     p_report.set_defaults(func=_cmd_report)
+
+    p_seal = sub.add_parser("seal", help="Compute and embed RFC 6962 Merkle Forensic Seal in .rl")
+    p_seal.add_argument("db_path", help="Path to .rl store")
+    p_seal.set_defaults(func=_cmd_seal)
+
+    p_verify = sub.add_parser("verify", help="Verify RFC 6962 Merkle Forensic Seal in .rl")
+    p_verify.add_argument("db_path", help="Path to .rl store")
+    p_verify.add_argument("--json", action="store_true", help="Output JSON")
+    p_verify.set_defaults(func=_cmd_verify)
 
     p_stress = sub.add_parser("stress", help="Run 500-event Needle-in-a-Haystack stress benchmark")
     p_stress.add_argument("--events", type=int, default=500, help="Number of benign events")

@@ -17,6 +17,7 @@ class NodeLabel(StrEnum):
     HUMAN_APPROVAL = "HumanApproval"
     ARTIFACT = "Artifact"
     SESSION = "Session"
+    FORENSIC_SEAL = "ForensicSeal"
 
 
 class RelType(StrEnum):
@@ -45,6 +46,7 @@ SCHEMA_CONSTRAINTS: tuple[str, ...] = (
     "CREATE CONSTRAINT IF NOT EXISTS FOR (n:HumanApproval) REQUIRE n.id IS UNIQUE",
     "CREATE CONSTRAINT IF NOT EXISTS FOR (n:Artifact) REQUIRE n.id IS UNIQUE",
     "CREATE CONSTRAINT IF NOT EXISTS FOR (n:Session) REQUIRE n.id IS UNIQUE",
+    "CREATE CONSTRAINT IF NOT EXISTS FOR (n:ForensicSeal) REQUIRE n.id IS UNIQUE",
 )
 
 VECTOR_INDEX_STATEMENTS: tuple[str, ...] = (

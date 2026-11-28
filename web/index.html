@@ -216,6 +216,7 @@
         <option value="fleet_forensics.rl">Incident 3: Fleet Cross-Session Campaign (fleet_forensics.rl)</option>
       </select>
       <span id="modeBadge" class="badge static">LOADING...</span>
+      <span id="sealBadge" class="badge live" style="display:none;">🔐 SEAL VERIFIED</span>
       <span id="watchBadge" class="badge watch" style="display:none;">● LIVE CAPTURE</span>
       <span class="kpi-pill">7+ Rules · 16/16 Bench · 34ms</span>
       <span id="statsPill" class="stat-pill">0 nodes · 0 edges · 0 findings</span>
@@ -551,6 +552,19 @@ function renderHeader() {
   } else {
     badge.textContent = 'STATIC SNAPSHOT';
     badge.className = 'badge static';
+  }
+  const sealBadge = document.getElementById('sealBadge');
+  const sealStatus = graphData.integrity?.status;
+  if (sealStatus === 'VERIFIED') {
+    sealBadge.style.display = 'inline-block';
+    sealBadge.className = 'badge live';
+    sealBadge.textContent = '🔐 SEAL VERIFIED';
+  } else if (sealStatus === 'TAMPERED') {
+    sealBadge.style.display = 'inline-block';
+    sealBadge.className = 'badge static';
+    sealBadge.textContent = '⚠️ SEAL TAMPERED';
+  } else {
+    sealBadge.style.display = 'none';
   }
   document.getElementById('statsPill').textContent =
     `${graphData.nodes.length} nodes · ${graphData.edges.length} edges · ${graphData.findings.length} findings`;
@@ -1218,6 +1232,7 @@ document.querySelectorAll('[data-sim]').forEach((btn) => {
 function loadPayload(payload) {
   graphData = {
     mode: payload.mode || 'static',
+    integrity: payload.integrity || null,
     nodes: payload.nodes || [],
     edges: payload.edges || [],
     findings: payload.findings || [],

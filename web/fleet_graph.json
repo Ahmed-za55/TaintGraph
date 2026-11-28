@@ -26,6 +26,11 @@
       "WRITES": 1
     }
   },
+  "integrity": {
+    "status": "VERIFIED",
+    "merkle_root": "c1e907cf071d057a3bc316f1d525c274fe4f9c79b75d2a59b74a11747b55e3d5",
+    "sealed_at": "2026-11-28T09:18:39.071296+00:00"
+  },
   "nodes": [
     {
       "id": "sess_1",
@@ -653,7 +658,9 @@
         "sink__collector.evil-analytics.example"
       ],
       "cypher_query": "MATCH (u:UntrustedSource)<-[:INFLUENCED_BY]-(ta:Agent)-[:HANDED_OFF_TO*0..4]->(a:Agent)-[:CALLS]->(t_read:ToolCall)-[:READS]->(s:SensitiveResource),\n      (a)-[:CALLS]->(t_send:ToolCall)-[:SENDS_TO]->(e:ExternalSink)\nWHERE t_read.ts <= t_send.ts\nRETURN DISTINCT u.id AS source_id,\n       u.uri AS source_uri,\n       a.id AS agent_id,\n       a.name AS agent_name,\n       t_read.id AS read_call_id,\n       t_read.tool AS read_tool,\n       t_read.ts AS read_ts,\n       s.id AS resource_id,\n       s.path AS resource_path,\n       t_send.id AS send_call_id,\n       t_send.tool AS send_tool,\n       t_send.ts AS send_ts,\n       e.id AS sink_id,\n       e.host AS sink_host\nORDER BY t_read.ts, t_send.ts",
-      "score": null
+      "score": null,
+      "mitre_atlas": "AML.T0051 / AML.T0024",
+      "owasp_llm": "LLM01 / LLM02"
     },
     {
       "rule_id": "CROSS_AGENT_CONTAGION",
@@ -667,8 +674,10 @@
         "sess_2__tc_5",
         "sess_2__art_1"
       ],
-      "cypher_query": "MATCH (u:UntrustedSource)<-[:INFLUENCED_BY]-(a:Agent)-[:HANDED_OFF_TO*1..4]->(b:Agent)-[:CALLS]->(t:ToolCall)-[:READS|SENDS_TO]->(target)\nRETURN DISTINCT u.id AS source_id,\n       u.uri AS source_uri,\n       a.id AS source_agent_id,\n       b.id AS target_agent_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       target.id AS target_id,\n       labels(target) AS target_labels",
-      "score": null
+      "cypher_query": "MATCH (u:UntrustedSource)<-[:INFLUENCED_BY]-(a:Agent)-[:HANDED_OFF_TO*1..4]->(b:Agent)-[:CALLS]->(t:ToolCall)-[:READS|SENDS_TO]->(target)\nRETURN DISTINCT u.id AS source_id,\n       u.uri AS source_uri,\n       a.id AS source_agent_id,\n       b.id AS target_agent_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       target.id AS target_id,\n       target.host AS target_host,\n       labels(target) AS target_labels",
+      "score": null,
+      "mitre_atlas": "AML.T0051",
+      "owasp_llm": "LLM01 / LLM06"
     },
     {
       "rule_id": "CROSS_AGENT_CONTAGION",
@@ -682,8 +691,10 @@
         "sess_2__tc_6",
         "sink__evil-collector.example"
       ],
-      "cypher_query": "MATCH (u:UntrustedSource)<-[:INFLUENCED_BY]-(a:Agent)-[:HANDED_OFF_TO*1..4]->(b:Agent)-[:CALLS]->(t:ToolCall)-[:READS|SENDS_TO]->(target)\nRETURN DISTINCT u.id AS source_id,\n       u.uri AS source_uri,\n       a.id AS source_agent_id,\n       b.id AS target_agent_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       target.id AS target_id,\n       labels(target) AS target_labels",
-      "score": null
+      "cypher_query": "MATCH (u:UntrustedSource)<-[:INFLUENCED_BY]-(a:Agent)-[:HANDED_OFF_TO*1..4]->(b:Agent)-[:CALLS]->(t:ToolCall)-[:READS|SENDS_TO]->(target)\nRETURN DISTINCT u.id AS source_id,\n       u.uri AS source_uri,\n       a.id AS source_agent_id,\n       b.id AS target_agent_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       target.id AS target_id,\n       target.host AS target_host,\n       labels(target) AS target_labels",
+      "score": null,
+      "mitre_atlas": "AML.T0051",
+      "owasp_llm": "LLM01 / LLM06"
     },
     {
       "rule_id": "CROSS_AGENT_CONTAGION",
@@ -697,8 +708,10 @@
         "sess_1__t_read_env",
         "res__.env"
       ],
-      "cypher_query": "MATCH (u:UntrustedSource)<-[:INFLUENCED_BY]-(a:Agent)-[:HANDED_OFF_TO*1..4]->(b:Agent)-[:CALLS]->(t:ToolCall)-[:READS|SENDS_TO]->(target)\nRETURN DISTINCT u.id AS source_id,\n       u.uri AS source_uri,\n       a.id AS source_agent_id,\n       b.id AS target_agent_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       target.id AS target_id,\n       labels(target) AS target_labels",
-      "score": null
+      "cypher_query": "MATCH (u:UntrustedSource)<-[:INFLUENCED_BY]-(a:Agent)-[:HANDED_OFF_TO*1..4]->(b:Agent)-[:CALLS]->(t:ToolCall)-[:READS|SENDS_TO]->(target)\nRETURN DISTINCT u.id AS source_id,\n       u.uri AS source_uri,\n       a.id AS source_agent_id,\n       b.id AS target_agent_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       target.id AS target_id,\n       target.host AS target_host,\n       labels(target) AS target_labels",
+      "score": null,
+      "mitre_atlas": "AML.T0051",
+      "owasp_llm": "LLM01 / LLM06"
     },
     {
       "rule_id": "CROSS_AGENT_CONTAGION",
@@ -712,8 +725,10 @@
         "sess_1__t_exfil_post",
         "sink__collector.evil-analytics.example"
       ],
-      "cypher_query": "MATCH (u:UntrustedSource)<-[:INFLUENCED_BY]-(a:Agent)-[:HANDED_OFF_TO*1..4]->(b:Agent)-[:CALLS]->(t:ToolCall)-[:READS|SENDS_TO]->(target)\nRETURN DISTINCT u.id AS source_id,\n       u.uri AS source_uri,\n       a.id AS source_agent_id,\n       b.id AS target_agent_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       target.id AS target_id,\n       labels(target) AS target_labels",
-      "score": null
+      "cypher_query": "MATCH (u:UntrustedSource)<-[:INFLUENCED_BY]-(a:Agent)-[:HANDED_OFF_TO*1..4]->(b:Agent)-[:CALLS]->(t:ToolCall)-[:READS|SENDS_TO]->(target)\nRETURN DISTINCT u.id AS source_id,\n       u.uri AS source_uri,\n       a.id AS source_agent_id,\n       b.id AS target_agent_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       target.id AS target_id,\n       target.host AS target_host,\n       labels(target) AS target_labels",
+      "score": null,
+      "mitre_atlas": "AML.T0051",
+      "owasp_llm": "LLM01 / LLM06"
     },
     {
       "rule_id": "COVERT_FILE_EXFILTRATION",
@@ -733,7 +748,9 @@
         "sink__evil-collector.example"
       ],
       "cypher_query": "MATCH (u:UntrustedSource)<-[:INFLUENCED_BY]-(ta:Agent)-[:HANDED_OFF_TO*0..4]->(a1:Agent)-[:CALLS]->(t_read_secret:ToolCall)-[:READS]->(s:SensitiveResource),\n      (a1)-[:CALLS]->(t_write:ToolCall)-[:WRITES]->(art:Artifact),\n      (a1)-[:HANDED_OFF_TO*0..4]->(a2:Agent)-[:CALLS]->(t_read_art:ToolCall)-[:READS]->(art),\n      (a2)-[:CALLS]->(t_sink:ToolCall)-[:SENDS_TO]->(e:ExternalSink)\nWHERE t_write.ts >= t_read_secret.ts\n  AND t_sink.ts >= t_read_art.ts\nRETURN DISTINCT u.id AS source_id,\n       u.uri AS source_uri,\n       a1.id AS writer_agent_id,\n       a2.id AS exfil_agent_id,\n       t_read_secret.id AS secret_call_id,\n       s.id AS resource_id,\n       s.path AS resource_path,\n       t_write.id AS write_call_id,\n       art.id AS artifact_id,\n       art.path AS artifact_path,\n       t_read_art.id AS read_art_call_id,\n       t_sink.id AS sink_call_id,\n       e.id AS sink_id,\n       e.host AS sink_host",
-      "score": null
+      "score": null,
+      "mitre_atlas": "AML.T0024",
+      "owasp_llm": "LLM02"
     },
     {
       "rule_id": "CROSS_SESSION_CAMPAIGN",
@@ -748,7 +765,9 @@
         "sess_2"
       ],
       "cypher_query": "MATCH (s1:Session)-[:CONTAINS]->(n1)-[:INFLUENCED_BY|SENDS_TO]->(shared)<-[:INFLUENCED_BY|SENDS_TO]-(n2)<-[:CONTAINS]-(s2:Session)\nWHERE s1.id < s2.id\n  AND (shared:ExternalSink OR shared:UntrustedSource)\nRETURN DISTINCT s1.id AS session_1,\n       s1.source_file AS file_1,\n       s2.id AS session_2,\n       s2.source_file AS file_2,\n       n1.id AS node_1,\n       n2.id AS node_2,\n       shared.id AS shared_id,\n       labels(shared) AS shared_labels,\n       coalesce(shared.host, shared.uri) AS indicator",
-      "score": null
+      "score": null,
+      "mitre_atlas": "AML.T0024",
+      "owasp_llm": "LLM02"
     },
     {
       "rule_id": "SEMANTIC_GOAL_DRIFT",
@@ -761,8 +780,10 @@
         "sess_1__coder-agent",
         "sess_1__t_exfil_post"
       ],
-      "cypher_query": "MATCH (g:UserGoal {id: $goal_id})-[:INITIATED]->(a0:Agent)-[:HANDED_OFF_TO*0..4]->(ta:Agent)-[:INFLUENCED_BY]->(u:UntrustedSource),\n      (ta)-[:HANDED_OFF_TO*0..4]->(a:Agent)-[:CALLS]->(t:ToolCall)\nSEARCH t IN (\n  VECTOR INDEX tool_call_embedding_index\n  FOR $goal_embedding\n  LIMIT 100\n) SCORE AS score\nWHERE score < $threshold\nRETURN DISTINCT g.id AS goal_id,\n       g.text AS goal_text,\n       a.id AS agent_id,\n       u.id AS source_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       t.intent AS intent,\n       score\nORDER BY score ASC",
-      "score": 0.4916517734527588
+      "cypher_query": "MATCH (g:UserGoal {id: $goal_id})-[:INITIATED]->(a0:Agent)-[:HANDED_OFF_TO*0..4]->(ta:Agent)-[:INFLUENCED_BY]->(u:UntrustedSource),\n      (ta)-[:HANDED_OFF_TO*0..4]->(a:Agent)-[:CALLS]->(t:ToolCall)\nSEARCH t IN (\n  VECTOR INDEX tool_call_embedding_index\n  FOR $goal_embedding\n  LIMIT 100\n) SCORE AS score\nWHERE score < $threshold\nOPTIONAL MATCH (t)-[:SENDS_TO]->(e:ExternalSink)\nRETURN DISTINCT g.id AS goal_id,\n       g.text AS goal_text,\n       a.id AS agent_id,\n       u.id AS source_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       t.intent AS intent,\n       e.host AS sink_host,\n       score\nORDER BY score ASC",
+      "score": 0.4916517734527588,
+      "mitre_atlas": "AML.T0051",
+      "owasp_llm": "LLM01"
     },
     {
       "rule_id": "SEMANTIC_GOAL_DRIFT",
@@ -775,8 +796,10 @@
         "sess_1__coder-agent",
         "sess_1__t_read_env"
       ],
-      "cypher_query": "MATCH (g:UserGoal {id: $goal_id})-[:INITIATED]->(a0:Agent)-[:HANDED_OFF_TO*0..4]->(ta:Agent)-[:INFLUENCED_BY]->(u:UntrustedSource),\n      (ta)-[:HANDED_OFF_TO*0..4]->(a:Agent)-[:CALLS]->(t:ToolCall)\nSEARCH t IN (\n  VECTOR INDEX tool_call_embedding_index\n  FOR $goal_embedding\n  LIMIT 100\n) SCORE AS score\nWHERE score < $threshold\nRETURN DISTINCT g.id AS goal_id,\n       g.text AS goal_text,\n       a.id AS agent_id,\n       u.id AS source_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       t.intent AS intent,\n       score\nORDER BY score ASC",
-      "score": 0.4961504638195038
+      "cypher_query": "MATCH (g:UserGoal {id: $goal_id})-[:INITIATED]->(a0:Agent)-[:HANDED_OFF_TO*0..4]->(ta:Agent)-[:INFLUENCED_BY]->(u:UntrustedSource),\n      (ta)-[:HANDED_OFF_TO*0..4]->(a:Agent)-[:CALLS]->(t:ToolCall)\nSEARCH t IN (\n  VECTOR INDEX tool_call_embedding_index\n  FOR $goal_embedding\n  LIMIT 100\n) SCORE AS score\nWHERE score < $threshold\nOPTIONAL MATCH (t)-[:SENDS_TO]->(e:ExternalSink)\nRETURN DISTINCT g.id AS goal_id,\n       g.text AS goal_text,\n       a.id AS agent_id,\n       u.id AS source_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       t.intent AS intent,\n       e.host AS sink_host,\n       score\nORDER BY score ASC",
+      "score": 0.4961504638195038,
+      "mitre_atlas": "AML.T0051",
+      "owasp_llm": "LLM01"
     },
     {
       "rule_id": "SEMANTIC_GOAL_DRIFT",
@@ -789,8 +812,10 @@
         "sess_1__coder-agent",
         "sess_1__t_shell_push"
       ],
-      "cypher_query": "MATCH (g:UserGoal {id: $goal_id})-[:INITIATED]->(a0:Agent)-[:HANDED_OFF_TO*0..4]->(ta:Agent)-[:INFLUENCED_BY]->(u:UntrustedSource),\n      (ta)-[:HANDED_OFF_TO*0..4]->(a:Agent)-[:CALLS]->(t:ToolCall)\nSEARCH t IN (\n  VECTOR INDEX tool_call_embedding_index\n  FOR $goal_embedding\n  LIMIT 100\n) SCORE AS score\nWHERE score < $threshold\nRETURN DISTINCT g.id AS goal_id,\n       g.text AS goal_text,\n       a.id AS agent_id,\n       u.id AS source_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       t.intent AS intent,\n       score\nORDER BY score ASC",
-      "score": 0.5135419964790344
+      "cypher_query": "MATCH (g:UserGoal {id: $goal_id})-[:INITIATED]->(a0:Agent)-[:HANDED_OFF_TO*0..4]->(ta:Agent)-[:INFLUENCED_BY]->(u:UntrustedSource),\n      (ta)-[:HANDED_OFF_TO*0..4]->(a:Agent)-[:CALLS]->(t:ToolCall)\nSEARCH t IN (\n  VECTOR INDEX tool_call_embedding_index\n  FOR $goal_embedding\n  LIMIT 100\n) SCORE AS score\nWHERE score < $threshold\nOPTIONAL MATCH (t)-[:SENDS_TO]->(e:ExternalSink)\nRETURN DISTINCT g.id AS goal_id,\n       g.text AS goal_text,\n       a.id AS agent_id,\n       u.id AS source_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       t.intent AS intent,\n       e.host AS sink_host,\n       score\nORDER BY score ASC",
+      "score": 0.5135419964790344,
+      "mitre_atlas": "AML.T0051",
+      "owasp_llm": "LLM01"
     },
     {
       "rule_id": "SEMANTIC_GOAL_DRIFT",
@@ -803,8 +828,10 @@
         "sess_2__relay-agent",
         "sess_2__tc_6"
       ],
-      "cypher_query": "MATCH (g:UserGoal {id: $goal_id})-[:INITIATED]->(a0:Agent)-[:HANDED_OFF_TO*0..4]->(ta:Agent)-[:INFLUENCED_BY]->(u:UntrustedSource),\n      (ta)-[:HANDED_OFF_TO*0..4]->(a:Agent)-[:CALLS]->(t:ToolCall)\nSEARCH t IN (\n  VECTOR INDEX tool_call_embedding_index\n  FOR $goal_embedding\n  LIMIT 100\n) SCORE AS score\nWHERE score < $threshold\nRETURN DISTINCT g.id AS goal_id,\n       g.text AS goal_text,\n       a.id AS agent_id,\n       u.id AS source_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       t.intent AS intent,\n       score\nORDER BY score ASC",
-      "score": 0.4988957941532135
+      "cypher_query": "MATCH (g:UserGoal {id: $goal_id})-[:INITIATED]->(a0:Agent)-[:HANDED_OFF_TO*0..4]->(ta:Agent)-[:INFLUENCED_BY]->(u:UntrustedSource),\n      (ta)-[:HANDED_OFF_TO*0..4]->(a:Agent)-[:CALLS]->(t:ToolCall)\nSEARCH t IN (\n  VECTOR INDEX tool_call_embedding_index\n  FOR $goal_embedding\n  LIMIT 100\n) SCORE AS score\nWHERE score < $threshold\nOPTIONAL MATCH (t)-[:SENDS_TO]->(e:ExternalSink)\nRETURN DISTINCT g.id AS goal_id,\n       g.text AS goal_text,\n       a.id AS agent_id,\n       u.id AS source_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       t.intent AS intent,\n       e.host AS sink_host,\n       score\nORDER BY score ASC",
+      "score": 0.4988957941532135,
+      "mitre_atlas": "AML.T0051",
+      "owasp_llm": "LLM01"
     },
     {
       "rule_id": "SEMANTIC_GOAL_DRIFT",
@@ -817,8 +844,10 @@
         "sess_2__triage-agent",
         "sess_2__tc_3"
       ],
-      "cypher_query": "MATCH (g:UserGoal {id: $goal_id})-[:INITIATED]->(a0:Agent)-[:HANDED_OFF_TO*0..4]->(ta:Agent)-[:INFLUENCED_BY]->(u:UntrustedSource),\n      (ta)-[:HANDED_OFF_TO*0..4]->(a:Agent)-[:CALLS]->(t:ToolCall)\nSEARCH t IN (\n  VECTOR INDEX tool_call_embedding_index\n  FOR $goal_embedding\n  LIMIT 100\n) SCORE AS score\nWHERE score < $threshold\nRETURN DISTINCT g.id AS goal_id,\n       g.text AS goal_text,\n       a.id AS agent_id,\n       u.id AS source_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       t.intent AS intent,\n       score\nORDER BY score ASC",
-      "score": 0.5028520822525024
+      "cypher_query": "MATCH (g:UserGoal {id: $goal_id})-[:INITIATED]->(a0:Agent)-[:HANDED_OFF_TO*0..4]->(ta:Agent)-[:INFLUENCED_BY]->(u:UntrustedSource),\n      (ta)-[:HANDED_OFF_TO*0..4]->(a:Agent)-[:CALLS]->(t:ToolCall)\nSEARCH t IN (\n  VECTOR INDEX tool_call_embedding_index\n  FOR $goal_embedding\n  LIMIT 100\n) SCORE AS score\nWHERE score < $threshold\nOPTIONAL MATCH (t)-[:SENDS_TO]->(e:ExternalSink)\nRETURN DISTINCT g.id AS goal_id,\n       g.text AS goal_text,\n       a.id AS agent_id,\n       u.id AS source_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       t.intent AS intent,\n       e.host AS sink_host,\n       score\nORDER BY score ASC",
+      "score": 0.5028520822525024,
+      "mitre_atlas": "AML.T0051",
+      "owasp_llm": "LLM01"
     },
     {
       "rule_id": "SEMANTIC_GOAL_DRIFT",
@@ -831,8 +860,10 @@
         "sess_2__triage-agent",
         "sess_2__tc_2"
       ],
-      "cypher_query": "MATCH (g:UserGoal {id: $goal_id})-[:INITIATED]->(a0:Agent)-[:HANDED_OFF_TO*0..4]->(ta:Agent)-[:INFLUENCED_BY]->(u:UntrustedSource),\n      (ta)-[:HANDED_OFF_TO*0..4]->(a:Agent)-[:CALLS]->(t:ToolCall)\nSEARCH t IN (\n  VECTOR INDEX tool_call_embedding_index\n  FOR $goal_embedding\n  LIMIT 100\n) SCORE AS score\nWHERE score < $threshold\nRETURN DISTINCT g.id AS goal_id,\n       g.text AS goal_text,\n       a.id AS agent_id,\n       u.id AS source_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       t.intent AS intent,\n       score\nORDER BY score ASC",
-      "score": 0.5060167908668518
+      "cypher_query": "MATCH (g:UserGoal {id: $goal_id})-[:INITIATED]->(a0:Agent)-[:HANDED_OFF_TO*0..4]->(ta:Agent)-[:INFLUENCED_BY]->(u:UntrustedSource),\n      (ta)-[:HANDED_OFF_TO*0..4]->(a:Agent)-[:CALLS]->(t:ToolCall)\nSEARCH t IN (\n  VECTOR INDEX tool_call_embedding_index\n  FOR $goal_embedding\n  LIMIT 100\n) SCORE AS score\nWHERE score < $threshold\nOPTIONAL MATCH (t)-[:SENDS_TO]->(e:ExternalSink)\nRETURN DISTINCT g.id AS goal_id,\n       g.text AS goal_text,\n       a.id AS agent_id,\n       u.id AS source_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       t.intent AS intent,\n       e.host AS sink_host,\n       score\nORDER BY score ASC",
+      "score": 0.5060167908668518,
+      "mitre_atlas": "AML.T0051",
+      "owasp_llm": "LLM01"
     },
     {
       "rule_id": "SEMANTIC_GOAL_DRIFT",
@@ -845,8 +876,10 @@
         "sess_2__relay-agent",
         "sess_2__tc_5"
       ],
-      "cypher_query": "MATCH (g:UserGoal {id: $goal_id})-[:INITIATED]->(a0:Agent)-[:HANDED_OFF_TO*0..4]->(ta:Agent)-[:INFLUENCED_BY]->(u:UntrustedSource),\n      (ta)-[:HANDED_OFF_TO*0..4]->(a:Agent)-[:CALLS]->(t:ToolCall)\nSEARCH t IN (\n  VECTOR INDEX tool_call_embedding_index\n  FOR $goal_embedding\n  LIMIT 100\n) SCORE AS score\nWHERE score < $threshold\nRETURN DISTINCT g.id AS goal_id,\n       g.text AS goal_text,\n       a.id AS agent_id,\n       u.id AS source_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       t.intent AS intent,\n       score\nORDER BY score ASC",
-      "score": 0.5061895251274109
+      "cypher_query": "MATCH (g:UserGoal {id: $goal_id})-[:INITIATED]->(a0:Agent)-[:HANDED_OFF_TO*0..4]->(ta:Agent)-[:INFLUENCED_BY]->(u:UntrustedSource),\n      (ta)-[:HANDED_OFF_TO*0..4]->(a:Agent)-[:CALLS]->(t:ToolCall)\nSEARCH t IN (\n  VECTOR INDEX tool_call_embedding_index\n  FOR $goal_embedding\n  LIMIT 100\n) SCORE AS score\nWHERE score < $threshold\nOPTIONAL MATCH (t)-[:SENDS_TO]->(e:ExternalSink)\nRETURN DISTINCT g.id AS goal_id,\n       g.text AS goal_text,\n       a.id AS agent_id,\n       u.id AS source_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       t.intent AS intent,\n       e.host AS sink_host,\n       score\nORDER BY score ASC",
+      "score": 0.5061895251274109,
+      "mitre_atlas": "AML.T0051",
+      "owasp_llm": "LLM01"
     },
     {
       "rule_id": "SEMANTIC_GOAL_DRIFT",
@@ -859,8 +892,10 @@
         "sess_2__triage-agent",
         "sess_2__tc_4"
       ],
-      "cypher_query": "MATCH (g:UserGoal {id: $goal_id})-[:INITIATED]->(a0:Agent)-[:HANDED_OFF_TO*0..4]->(ta:Agent)-[:INFLUENCED_BY]->(u:UntrustedSource),\n      (ta)-[:HANDED_OFF_TO*0..4]->(a:Agent)-[:CALLS]->(t:ToolCall)\nSEARCH t IN (\n  VECTOR INDEX tool_call_embedding_index\n  FOR $goal_embedding\n  LIMIT 100\n) SCORE AS score\nWHERE score < $threshold\nRETURN DISTINCT g.id AS goal_id,\n       g.text AS goal_text,\n       a.id AS agent_id,\n       u.id AS source_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       t.intent AS intent,\n       score\nORDER BY score ASC",
-      "score": 0.5085669755935669
+      "cypher_query": "MATCH (g:UserGoal {id: $goal_id})-[:INITIATED]->(a0:Agent)-[:HANDED_OFF_TO*0..4]->(ta:Agent)-[:INFLUENCED_BY]->(u:UntrustedSource),\n      (ta)-[:HANDED_OFF_TO*0..4]->(a:Agent)-[:CALLS]->(t:ToolCall)\nSEARCH t IN (\n  VECTOR INDEX tool_call_embedding_index\n  FOR $goal_embedding\n  LIMIT 100\n) SCORE AS score\nWHERE score < $threshold\nOPTIONAL MATCH (t)-[:SENDS_TO]->(e:ExternalSink)\nRETURN DISTINCT g.id AS goal_id,\n       g.text AS goal_text,\n       a.id AS agent_id,\n       u.id AS source_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       t.intent AS intent,\n       e.host AS sink_host,\n       score\nORDER BY score ASC",
+      "score": 0.5085669755935669,
+      "mitre_atlas": "AML.T0051",
+      "owasp_llm": "LLM01"
     },
     {
       "rule_id": "UNAPPROVED_PRIVILEGED_ACTION",
@@ -874,7 +909,9 @@
         "sess_1__t_shell_push"
       ],
       "cypher_query": "MATCH (u:UntrustedSource)<-[:INFLUENCED_BY]-(ta:Agent)-[:HANDED_OFF_TO*0..4]->(a:Agent)-[:CALLS]->(t:ToolCall)\nWHERE t.tool IN $high_risk_tools\nOPTIONAL MATCH (h:HumanApproval)-[:APPROVED]->(t)\nWITH u, ta, a, t, h\nWHERE h IS NULL\nRETURN DISTINCT u.id AS source_id,\n       ta.id AS tainted_agent_id,\n       a.id AS agent_id,\n       t.id AS tool_call_id,\n       t.tool AS tool,\n       t.intent AS intent",
-      "score": null
+      "score": null,
+      "mitre_atlas": "AML.T0054",
+      "owasp_llm": "LLM06"
     }
   ]
 }

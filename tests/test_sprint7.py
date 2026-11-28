@@ -116,7 +116,7 @@ def test_report_sarif_and_markdown(tmp_path: Path) -> None:
     sarif = json.loads(sarif_path.read_text(encoding="utf-8"))
     assert sarif["version"] == "2.1.0"
     run = sarif["runs"][0]
-    assert len(run["tool"]["driver"]["rules"]) == 7
+    assert len(run["tool"]["driver"]["rules"]) >= 7
     assert len(run["results"]) == 7
     levels = {r["level"] for r in run["results"]}
     assert levels == {"error", "warning"}

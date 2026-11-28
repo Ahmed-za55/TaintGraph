@@ -1,0 +1,50 @@
+name: "TaintGraph Security Gate"
+description: "Audit AI agent traces or Relate .rl captures for Lethal Trifecta, Cross-Agent Contagion, and Obfuscated Prompt Injection."
+inputs:
+  trace-or-db:
+    description: "Path to a .rl Relate store or .jsonl agent trace"
+    required: true
+  policy:
+    description: "Optional path to a TaintGraph YAML policy file"
+    required: false
+    default: ""
+  sarif-output:
+    description: "Output SARIF 2.1.0 file path"
+    required: false
+    default: "taintgraph.sarif"
+  fail-on-findings:
+    description: "Exit non-zero if CRITICAL or HIGH findings are detected"
+    required: false
+    default: "true"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install TaintGraph
+      shell: bash
+      run: |
+        python -m pip install --upgrade pip
+        pip install "${{ github.action_path }}"
+
+    - name: Run TaintGraph Audit & Generate SARIF
+      shell: bash
+      run: |
+        TARGET="${{ inputs.trace-or-db }}"
+        DB_PATH="$TARGET"
+        if [[ "$TARGET" == *.jsonl ]]; then
+          DB_PATH="taintgraph_ci.rl"
+          taintgraph ingest "$TARGET" --out "$DB_PATH"
+        fi
+        POLICY_FLAG=""
+        if [[ -n "${{ inputs.policy }}" ]]; then
+          POLICY_FLAG="--policy ${{ inputs.policy }}"
+        fi
+        taintgraph report "$DB_PATH" --format sarif --out "${{ inputs.sarif-output }}" $POLICY_FLAG
+        if [[ "${{ inputs.fail-on-findings }}" == "true" ]]; then
+          python -c "import json, sys; d=json.load(open('${{ inputs.sarif-output }}')); sys.exit(1 if d['runs'][0]['results'] else 0)"
+        fi
