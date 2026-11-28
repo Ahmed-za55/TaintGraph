@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import tempfile
 import threading
 import time
@@ -13,16 +12,15 @@ from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
+from taintgraph.blast_radius import compute_blast_radius
+from taintgraph.cypher_guard import CypherValidationError, validate_read_only_cypher
 from taintgraph.gate import evaluate_action
 from taintgraph.rules import run_all_rules
 from taintgraph.store import TaintStore
 
-_MUTATING_CYPHER_RE = re.compile(
-    r"\b(CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|CALL)\b",
-    re.IGNORECASE,
-)
+MAX_POST_BYTES = 65536
 
 
 def collect_graph_stats(store: TaintStore) -> dict[str, Any]:
@@ -230,14 +228,20 @@ class TaintGraphRequestHandler(SimpleHTTPRequestHandler):
         db_path: str,
         directory: str,
         sandbox: RedTeamSandbox,
+        watch: bool = False,
         **kwargs: Any,
     ) -> None:
         self.db_path = db_path
         self.sandbox = sandbox
+        self.watch = watch
         super().__init__(*args, directory=directory, **kwargs)
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         return
+
+    def end_headers(self) -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        super().end_headers()
 
     def _send_json(self, status: HTTPStatus, payload: dict[str, Any]) -> None:
         body = json.dumps(payload, default=str).encode("utf-8")
@@ -252,10 +256,13 @@ class TaintGraphRequestHandler(SimpleHTTPRequestHandler):
         base_path = Path(self.db_path)
         if not scenario:
             return str(base_path)
-        candidate = (base_path.parent / Path(scenario).name).resolve()
-        if candidate.parent == base_path.parent.resolve() and candidate.is_file():
-            return str(candidate)
-        return str(base_path)
+        allowed = {s["file"] for s in self._list_scenarios()}
+        if scenario not in allowed:
+            raise ValueError(f"Unknown or disallowed scenario: {scenario}")
+        candidate = (base_path.parent / scenario).resolve()
+        if candidate.parent != base_path.parent.resolve() or not candidate.is_file():
+            raise ValueError(f"Scenario file not found: {scenario}")
+        return str(candidate)
 
     def _list_scenarios(self) -> list[dict[str, str]]:
         base_path = Path(self.db_path)
@@ -287,37 +294,132 @@ class TaintGraphRequestHandler(SimpleHTTPRequestHandler):
             )
         return scenarios
 
+    def _load_live_payload(self, target_db: str) -> dict[str, Any]:
+        p = Path(target_db)
+        if not p.is_file():
+            return {
+                "mode": "live",
+                "watch": self.watch,
+                "db_path": target_db,
+                "stats": {"total_nodes": 0, "total_edges": 0, "nodes_by_label": {}, "edges_by_type": {}},
+                "nodes": [],
+                "edges": [],
+                "findings": [],
+            }
+        with TaintStore(target_db, read_only=True) as store:
+            payload = export_graph_payload(store, target_db, mode="live")
+        payload["watch"] = self.watch
+        return payload
+
+    def _handle_sse_stream(self, target_db: str) -> None:
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "keep-alive")
+        self.end_headers()
+
+        last_sig: tuple[int, int, int, int] | None = None
+        for _ in range(150):  # bounded loop (~60s max per connection; EventSource auto-reconnects)
+            p = Path(target_db)
+            mtime_ns = p.stat().st_mtime_ns if p.is_file() else 0
+            size = p.stat().st_size if p.is_file() else 0
+            payload = self._load_live_payload(target_db)
+            sig = (mtime_ns, size, len(payload["nodes"]), len(payload["edges"]))
+            if sig != last_sig:
+                last_sig = sig
+                msg = f"event: graph_update\ndata: {json.dumps(payload, default=str)}\n\n"
+                try:
+                    self.wfile.write(msg.encode("utf-8"))
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    return
+            time.sleep(0.4)
+
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         if parsed.path == "/api/scenarios":
             self._send_json(HTTPStatus.OK, {"scenarios": self._list_scenarios()})
             return
+        if parsed.path == "/api/blast-radius":
+            qs = parse_qs(parsed.query)
+            node_id = qs.get("node_id", [""])[0].strip()
+            scenario = qs.get("scenario", [None])[0]
+            try:
+                target_db = self._resolve_db_path(scenario)
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
+            if not node_id:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Missing node_id"})
+                return
+            try:
+                report = compute_blast_radius(target_db, node_id)
+                self._send_json(HTTPStatus.OK, report)
+            except ValueError as exc:
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": str(exc)})
+            except Exception as exc:
+                self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+            return
+        if parsed.path == "/api/stream":
+            qs = parse_qs(parsed.query)
+            scenario = qs.get("scenario", [None])[0]
+            try:
+                target_db = self._resolve_db_path(scenario)
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
+            self._handle_sse_stream(target_db)
+            return
         if parsed.path == "/api/graph":
             qs = parse_qs(parsed.query)
             scenario = qs.get("scenario", [None])[0]
-            target_db = self._resolve_db_path(scenario)
             try:
-                with TaintStore(target_db, read_only=True) as store:
-                    payload = export_graph_payload(store, target_db, mode="live")
+                target_db = self._resolve_db_path(scenario)
+                payload = self._load_live_payload(target_db)
                 self._send_json(HTTPStatus.OK, payload)
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             except Exception as exc:
                 self._send_json(
                     HTTPStatus.INTERNAL_SERVER_ERROR,
                     {"error": str(exc)},
                 )
             return
+
+        # Strict directory traversal guard for static files under web/
+        web_root = Path(self.directory).resolve()
+        rel_path = unquote(parsed.path).lstrip("/") or "index.html"
+        if "\\" in rel_path or ".." in Path(rel_path).parts:
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": "Forbidden path"})
+            return
+        resolved = (web_root / rel_path).resolve()
+        if not resolved.is_relative_to(web_root):
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": "Forbidden path"})
+            return
         super().do_GET()
 
     def do_POST(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid Content-Length"})
+            return
+        if length < 0 or length > MAX_POST_BYTES:
+            self._send_json(
+                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                {"error": f"Request body exceeds {MAX_POST_BYTES} bytes"},
+            )
+            return
+
         if path == "/api/simulate/reset":
+            _ = self.rfile.read(length) if length else b""
             graph = self.sandbox.reset()
             self._send_json(HTTPStatus.OK, {"graph": graph})
             return
 
         if path == "/api/simulate":
             try:
-                length = int(self.headers.get("Content-Length", "0"))
                 data = json.loads(self.rfile.read(length).decode("utf-8"))
                 action = str(data.get("action", "")).strip()
                 result = self.sandbox.step(action)
@@ -331,7 +433,6 @@ class TaintGraphRequestHandler(SimpleHTTPRequestHandler):
             return
 
         try:
-            length = int(self.headers.get("Content-Length", "0"))
             raw_body = self.rfile.read(length)
             data = json.loads(raw_body.decode("utf-8"))
         except Exception as exc:
@@ -339,27 +440,22 @@ class TaintGraphRequestHandler(SimpleHTTPRequestHandler):
             return
 
         query = str(data.get("query", "")).strip()
-        if not query:
-            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Missing 'query' field"})
+        try:
+            safe_query = validate_read_only_cypher(query)
+        except CypherValidationError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
 
-        if _MUTATING_CYPHER_RE.search(query):
-            self._send_json(
-                HTTPStatus.BAD_REQUEST,
-                {
-                    "error": (
-                        "Mutating Cypher keywords "
-                        "(CREATE, MERGE, DELETE, DETACH, SET, REMOVE, DROP, CALL) are rejected."
-                    )
-                },
-            )
+        try:
+            target_db = self._resolve_db_path(data.get("scenario"))
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
 
-        target_db = self._resolve_db_path(data.get("scenario"))
         start = time.perf_counter()
         try:
             with TaintStore(target_db, read_only=True) as store:
-                rows = store.execute(query)
+                rows = store.execute(safe_query)
         except Exception as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": f"Cypher error: {exc}"})
             return
@@ -377,6 +473,7 @@ def create_server(
     host: str = "127.0.0.1",
     port: int = 8765,
     web_dir: str | Path | None = None,
+    watch: bool = False,
 ) -> ThreadingHTTPServer:
     """Create a configured ThreadingHTTPServer for TaintGraph."""
     if web_dir is None:
@@ -387,6 +484,7 @@ def create_server(
         db_path=str(db_path),
         directory=str(web_dir),
         sandbox=sandbox,
+        watch=watch,
     )
     server = ThreadingHTTPServer((host, port), handler)
     server._sandbox = sandbox  # type: ignore[attr-defined]
@@ -399,9 +497,10 @@ def serve(
     host: str = "127.0.0.1",
     port: int = 8765,
     web_dir: str | Path | None = None,
+    watch: bool = False,
 ) -> None:
     """Run the TaintGraph Forensic Explorer HTTP server until interrupted."""
-    server = create_server(db_path, host=host, port=port, web_dir=web_dir)
+    server = create_server(db_path, host=host, port=port, web_dir=web_dir, watch=watch)
     actual_host, actual_port = server.server_address[:2]
     print(f"TaintGraph Forensic Explorer -> http://{actual_host}:{actual_port}")
     print(f"Mounted Relate store (read-only): {db_path}")

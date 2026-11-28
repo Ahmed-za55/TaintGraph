@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from taintgraph.benchmark import run_benchmark
+from taintgraph.blast_radius import compute_blast_radius
+from taintgraph.cypher_guard import CypherValidationError, validate_read_only_cypher
 from taintgraph.demo import run_demo_incident
 from taintgraph.diff import diff_stores
 from taintgraph.export_cypher import export_cypher
@@ -62,8 +64,13 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
 
 
 def _cmd_query(args: argparse.Namespace) -> int:
+    try:
+        safe_cypher = validate_read_only_cypher(args.cypher)
+    except CypherValidationError as exc:
+        print(f"Rejected Cypher query: {exc}")
+        return 1
     with TaintStore(args.db_path, read_only=True) as store:
-        rows = store.execute(args.cypher)
+        rows = store.execute(safe_cypher)
     print(json.dumps(rows, indent=2, default=str))
     return 0
 
@@ -83,7 +90,7 @@ def _cmd_export_json(args: argparse.Namespace) -> int:
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:
-    run_web_server(args.db_path, host=args.host, port=args.port)
+    run_web_server(args.db_path, host=args.host, port=args.port, watch=args.watch)
     return 0
 
 
@@ -211,6 +218,23 @@ def _cmd_stress(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_blast_radius(args: argparse.Namespace) -> int:
+    report = compute_blast_radius(args.db_path, args.node_id)
+    if args.json:
+        print(json.dumps(report, indent=2, default=str))
+        return 0
+
+    o = report["origin_node"]
+    print(f"TaintGraph Blast Radius: {o['label']}('{o['id']}')")
+    print(f"Blast Radius Score:      {report['blast_radius_score']} / 100")
+    print(f"Impacted Agents ({len(report['impacted_agents'])}):      {[a['id'] for a in report['impacted_agents']]}")
+    print(f"Impacted Secrets ({len(report['impacted_secrets'])}):     {[s.get('path', s['id']) for s in report['impacted_secrets']]}")
+    print(f"Impacted Artifacts ({len(report['impacted_artifacts'])}):   {[a.get('path', a['id']) for a in report['impacted_artifacts']]}")
+    print(f"Impacted Sinks ({len(report['impacted_sinks'])}):       {[e.get('host', e['id']) for e in report['impacted_sinks']]}")
+    print(f"Earliest Cut:            {report['earliest_containment_cut']}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="taintgraph",
@@ -242,6 +266,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("db_path", help="Path to .rl store")
     p_serve.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     p_serve.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
+    p_serve.add_argument("--watch", action="store_true", help="Stream live .rl updates via SSE")
     p_serve.set_defaults(func=_cmd_serve)
 
     p_ingest = sub.add_parser("ingest", help="Ingest a JSONL agent trace into a .rl store")
@@ -291,6 +316,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_stress.add_argument("--agents", type=int, default=5, help="Number of agents")
     p_stress.add_argument("--json", action="store_true", help="Output JSON")
     p_stress.set_defaults(func=_cmd_stress)
+
+    p_blast = sub.add_parser("blast-radius", help="Compute downstream blast radius for a node")
+    p_blast.add_argument("db_path", help="Path to .rl store")
+    p_blast.add_argument("node_id", help="Origin node ID")
+    p_blast.add_argument("--json", action="store_true", help="Output JSON")
+    p_blast.set_defaults(func=_cmd_blast_radius)
 
     return parser
 

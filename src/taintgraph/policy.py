@@ -2,17 +2,44 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
+from urllib.parse import urlparse
 
 import yaml
 
-_MUTATING_CYPHER_RE = re.compile(
-    r"\b(CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|CALL)\b",
-    re.IGNORECASE,
-)
+from taintgraph.cypher_guard import validate_read_only_cypher
+
+
+def _normalize_host(value: str) -> str:
+    raw = value.strip().lower()
+    if "://" in raw:
+        raw = urlparse(raw).netloc or raw
+    raw = raw.split("/", 1)[0]
+    raw = raw.split(":", 1)[0]
+    return raw.rstrip(".")
+
+
+def is_sink_allowlisted(host_or_url: str | None, allowlisted_sinks: Iterable[str]) -> bool:
+    """Strictly match a sink host against allowlisted exact domains or `*.domain` patterns."""
+    if not host_or_url:
+        return False
+    host = _normalize_host(host_or_url)
+    if not host:
+        return False
+    for pattern in allowlisted_sinks:
+        pat = pattern.strip().lower()
+        if not pat:
+            continue
+        if pat.startswith("*."):
+            domain = _normalize_host(pat[2:])
+            if domain and (host == domain or host.endswith(f".{domain}")):
+                return True
+        else:
+            if host == _normalize_host(pat):
+                return True
+    return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,10 +53,7 @@ class CustomCypherRule:
     cypher: str
 
     def __post_init__(self) -> None:
-        if _MUTATING_CYPHER_RE.search(self.cypher):
-            raise ValueError(
-                f"Custom rule '{self.id}' contains forbidden mutating Cypher keywords."
-            )
+        validate_read_only_cypher(self.cypher)
 
 
 @dataclass(slots=True)

@@ -13,7 +13,7 @@ from taintgraph.rules import run_all_rules
 from taintgraph.store import TaintStore
 
 _SENSITIVE_RE = re.compile(
-    r"(\.env|\.pem|id_rsa|secret|credential|token|apikey|api_key|password)",
+    r"(^|/)\.?env(\.[^/]+)?$|\.(pem|p12|key)$|id_rsa|id_ed25519|secrets?\.json|secret|credential|token|apikey|api_key|password",
     re.IGNORECASE,
 )
 _UNTRUSTED_RE = re.compile(
@@ -70,8 +70,11 @@ def ingest_jsonl(trace_path: str | Path, out_db: str | Path) -> dict[str, Any]:
             ts = int(entry.get("ts", 0))
             agent = str(entry.get("agent", "default-agent"))
             tool = str(entry.get("tool", event))
-            target = str(entry.get("target", ""))
-            intent = str(entry.get("intent", "") or f"{tool} {target}".strip())
+            raw_target = str(entry.get("target", ""))
+            target = raw_target.replace("\\", "/")
+            if target.startswith("./"):
+                target = target[2:]
+            intent = str(entry.get("intent", "") or f"{tool} {raw_target}".strip())
 
             if event == "goal":
                 gid = str(entry.get("goal_id", goal_id_default))

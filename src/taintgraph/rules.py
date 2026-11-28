@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from taintgraph.policy import TaintPolicy
+from taintgraph.policy import TaintPolicy, is_sink_allowlisted
 from taintgraph.schema import TOOL_CALL_VECTOR_INDEX
 from taintgraph.store import TaintStore
 
@@ -175,7 +175,7 @@ def check_lethal_trifecta(
             cypher_query=_LETHAL_TRIFECTA_CYPHER,
         )
         for r in rows
-        if r["sink_host"] not in allowlisted_sinks
+        if not is_sink_allowlisted(r["sink_host"], allowlisted_sinks)
     ]
 
 
@@ -206,7 +206,7 @@ def check_cross_agent_contagion(
             cypher_query=_CROSS_AGENT_CONTAGION_CYPHER,
         )
         for r in rows
-        if r.get("target_host") not in allowlisted_sinks
+        if not is_sink_allowlisted(r.get("target_host"), allowlisted_sinks)
     ]
 
 
@@ -232,7 +232,7 @@ def check_semantic_goal_drift(
             },
         )
         for r in rows:
-            if r.get("sink_host") in allowlisted_sinks:
+            if is_sink_allowlisted(r.get("sink_host"), allowlisted_sinks):
                 continue
             findings.append(
                 Finding(
@@ -320,7 +320,7 @@ def check_covert_file_exfiltration(
             cypher_query=_COVERT_FILE_EXFILTRATION_CYPHER,
         )
         for r in rows
-        if r["sink_host"] not in allowlisted_sinks
+        if not is_sink_allowlisted(r["sink_host"], allowlisted_sinks)
     ]
 
 
@@ -378,7 +378,10 @@ def check_cross_session_campaign(
             cypher_query=_CROSS_SESSION_CAMPAIGN_CYPHER,
         )
         for r in rows
-        if not ("ExternalSink" in r["shared_labels"] and r["indicator"] in allowlisted_sinks)
+        if not (
+            "ExternalSink" in r["shared_labels"]
+            and is_sink_allowlisted(r["indicator"], allowlisted_sinks)
+        )
     ]
 
 

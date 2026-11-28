@@ -4,7 +4,7 @@
 
 ![Relate 1.4.0](https://img.shields.io/badge/Relate-1.4.0-0ea5e9)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776ab)
-![Tests](https://img.shields.io/badge/Tests-32%2F32%20Passing-10b981)
+![Tests](https://img.shields.io/badge/Tests-36%2F36%20Passing-10b981)
 ![Benchmark](https://img.shields.io/badge/Benchmark-16%2F16%20(100%25%20P%2FR)-10b981)
 ![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b)
 
@@ -63,7 +63,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | **16-Scenario Benchmark** (`taintgraph bench`) | **100% Precision / 100% Recall / F1 = 1.00** | TP=8, FP=0, TN=8, FN=0 · Median latency **34.02 ms**, P95 **154.48 ms** |
 | **500-Event Scale Stress Test** (`taintgraph stress --events 500 --agents 5`) | **2,582.4 events/sec · 37.35 ms 7-rule audit** | 521 nodes, 522 edges · **1,208.00 KB** `.rl` (2,473.98 B/event) · 2/2 needles caught, **0 FP** |
-| **Test Suite** (`pytest -v`) | **32 / 32 Passed** | Covers all 7 rules, Policy-as-Code, SDK, MCP, CLI, HTTP server, SARIF, Cypher round-trip |
+| **Test Suite** (`pytest -v`) | **36 / 36 Passed** | Covers all 7 rules, Policy-as-Code, SDK, MCP, CLI, HTTP/SSE server, Blast Radius, SARIF, Cypher round-trip |
 
 ## Setup and run
 
@@ -83,7 +83,8 @@ pip install -e ".[dev]"
 | `taintgraph demo --out data/demo_incident.rl` | Generate the multi-agent indirect prompt-injection `.rl` capture |
 | `taintgraph inspect data/demo_incident.rl [--policy examples/custom_policy.yaml]` | Print graph stats and all rule findings (`read_only=True`) |
 | `taintgraph query data/demo_incident.rl "<cypher>"` | Run a read-only Cypher query against a `.rl` store |
-| `taintgraph serve data/demo_incident.rl --port 8765` | Launch the live Forensic Explorer + Red-Team Sandbox UI |
+| `taintgraph serve data/demo_incident.rl --port 8765 [--watch]` | Launch the live Forensic Explorer + Red-Team Sandbox UI (`--watch` streams live `.rl` updates via SSE) |
+| `taintgraph blast-radius data/demo_incident.rl <node_id>` | Compute downstream blast radius, weighted score, and earliest containment cut |
 | `taintgraph ingest data/sample_trace.jsonl --out data/covert_exfil.rl` | Ingest a JSONL agent trace into a persistent `.rl` store |
 | `taintgraph diff <base.rl> <target.rl> [--fail-on-regression]` | Compare two `.rl` stores for graph & security regressions |
 | `taintgraph merge data/demo_incident.rl data/covert_exfil.rl --out data/fleet_forensics.rl` | Merge multiple `.rl` sessions and detect cross-session campaigns |
@@ -110,6 +111,7 @@ pip install -e ".[dev]"
 - [examples/openai_agent_guard.py](file:///e:/TaintGraph/taintgraph/examples/openai_agent_guard.py) — Drop-in `TaintSession` + `@session.guard` pre-execution blocking.
 - [examples/langchain_callback.py](file:///e:/TaintGraph/taintgraph/examples/langchain_callback.py) — `TaintGraphCallbackHandler` (`on_chain_start`, `on_tool_start`, `on_tool_end`).
 - [examples/custom_policy.yaml](file:///e:/TaintGraph/taintgraph/examples/custom_policy.yaml) — Declarative YAML Policy-as-Code with allowlisted sinks and custom Cypher rules.
+- [examples/live_ollama_agent.py](file:///e:/TaintGraph/taintgraph/examples/live_ollama_agent.py) — Local Ollama (`llama3.2`) + `--simulate` live agent streaming into `taintgraph serve --watch`.
 
 ## Where the data lives
 

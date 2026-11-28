@@ -45,6 +45,10 @@
     }
     .badge.live { background: rgba(16,185,129,0.14); color: var(--allow); border-color: rgba(16,185,129,0.4); }
     .badge.static { background: rgba(245,158,11,0.14); color: var(--high); border-color: rgba(245,158,11,0.4); }
+    .badge.watch {
+      background: rgba(16,185,129,0.22); color: #6ee7b7; border-color: #10b981;
+      animation: pulseRing 1.2s ease-in-out infinite;
+    }
     .kpi-pill {
       padding: 3px 7px; border-radius: 999px; background: rgba(56,189,248,0.12);
       border: 1px solid rgba(56,189,248,0.35); color: var(--accent);
@@ -212,6 +216,7 @@
         <option value="fleet_forensics.rl">Incident 3: Fleet Cross-Session Campaign (fleet_forensics.rl)</option>
       </select>
       <span id="modeBadge" class="badge static">LOADING...</span>
+      <span id="watchBadge" class="badge watch" style="display:none;">● LIVE CAPTURE</span>
       <span class="kpi-pill">7+ Rules · 16/16 Bench · 34ms</span>
       <span id="statsPill" class="stat-pill">0 nodes · 0 edges · 0 findings</span>
       <button id="sandboxToggleBtn" class="sandbox-btn" type="button">⚔️ Red-Team Sandbox</button>
@@ -279,8 +284,15 @@
   <aside class="right">
     <div class="section-hdr"><span>Inspector</span></div>
     <div class="inspector-box">
-      <div id="inspectorTitle" style="font-weight:600;color:#cbd5e1;">Click a node, edge, or finding</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <div id="inspectorTitle" style="font-weight:600;color:#cbd5e1;">Click a node, edge, or finding</div>
+        <button id="blastRadiusBtn" class="primary" type="button" style="display:none;">🎯 Blast Radius</button>
+      </div>
       <pre id="inspectorBody">{}</pre>
+      <div id="blastRadiusCard" style="display:none;margin-top:8px;padding:8px;border-radius:6px;background:#090d14;border:1px solid #f59e0b;">
+        <div id="blastScore" style="font-weight:700;color:#fcd34d;font-size:12px;"></div>
+        <div id="blastCut" style="margin-top:4px;font-size:11px;color:#e5e7eb;line-height:1.4;"></div>
+      </div>
       <div id="inspectorCypherWrap" style="display:none;margin-top:8px;">
         <div style="font-size:11px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:0.05em;">Cypher Query</div>
         <pre id="inspectorCypher"></pre>
@@ -601,9 +613,15 @@ function selectFinding(idx, rerenderGraph = true) {
   if (rerenderGraph) renderGraph();
 }
 
-function showInspector(title, obj, cypherQuery = null) {
+let selectedNodeId = null;
+let watchSource = null;
+
+function showInspector(title, obj, cypherQuery = null, nodeId = null) {
+  selectedNodeId = nodeId;
   document.getElementById('inspectorTitle').textContent = title;
   document.getElementById('inspectorBody').textContent = JSON.stringify(obj, null, 2);
+  document.getElementById('blastRadiusBtn').style.display = nodeId ? 'inline-block' : 'none';
+  document.getElementById('blastRadiusCard').style.display = 'none';
   const cypherWrap = document.getElementById('inspectorCypherWrap');
   const cypherPre = document.getElementById('inspectorCypher');
   if (cypherQuery) {
@@ -614,6 +632,109 @@ function showInspector(title, obj, cypherQuery = null) {
     cypherPre.textContent = '';
   }
 }
+
+function computeStaticBlastRadius(nodeId) {
+  const nodesById = Object.fromEntries(graphData.nodes.map((n) => [n.id, n]));
+  const adj = {};
+  const addC = (u, v, rel, ts) => { (adj[u] = adj[u] || []).push({ to: v, rel, ts }); };
+  graphData.edges.forEach((e) => {
+    const ts = Number(e.properties?.ts ?? nodesById[e.source]?.properties?.ts ?? 0);
+    if (e.type === 'INFLUENCED_BY') {
+      addC(e.target, e.source, e.type, ts);
+    } else if (['HANDED_OFF_TO', 'CALLS', 'READS', 'WRITES', 'SENDS_TO'].includes(e.type)) {
+      addC(e.source, e.target, e.type, ts);
+      if (e.type === 'READS' && nodesById[e.target]?.label === 'Artifact') addC(e.target, e.source, 'READS_ARTIFACT', ts);
+      if (e.type === 'CALLS' && nodesById[e.source]?.label === 'Agent') addC(e.target, e.source, 'CALLED_BY', ts);
+    }
+  });
+  const originNode = nodesById[nodeId];
+  let originTs = Number(originNode?.properties?.ts || 0);
+  if (originTs === 0 && originNode?.label === 'UntrustedSource') {
+    const infTs = graphData.edges
+      .filter((e) => e.type === 'INFLUENCED_BY' && e.target === nodeId)
+      .map((e) => Number(e.properties?.ts || 0))
+      .filter((t) => t > 0);
+    if (infTs.length) originTs = Math.min(...infTs);
+  }
+  const dist = { [nodeId]: 0 };
+  const q = [nodeId];
+  const hitEdges = [];
+  while (q.length) {
+    const cur = q.shift();
+    if (dist[cur] >= 6) continue;
+    for (const edge of adj[cur] || []) {
+      const nxt = nodesById[edge.to];
+      const nxtTs = Number(nxt?.properties?.ts || edge.ts || 0);
+      if (nxt?.label === 'ToolCall' && nxtTs > 0 && nxtTs < originTs) continue;
+      if (edge.rel === 'HANDED_OFF_TO' && edge.ts > 0 && edge.ts < originTs) continue;
+      hitEdges.push({ from: cur, to: edge.to, rel: edge.rel, ts: edge.ts });
+      if (!(edge.to in dist)) {
+        dist[edge.to] = dist[cur] + 1;
+        q.push(edge.to);
+      }
+    }
+  }
+  const impacted = Object.keys(dist).filter((id) => id !== nodeId);
+  let agents = 0, secrets = 0, sinks = 0, arts = 0, calls = 0;
+  const critical = new Set();
+  impacted.forEach((id) => {
+    const n = nodesById[id];
+    if (!n) return;
+    if (n.label === 'Agent') agents++;
+    else if (n.label === 'SensitiveResource') { secrets++; critical.add(id); }
+    else if (n.label === 'ExternalSink') { sinks++; critical.add(id); }
+    else if (n.label === 'Artifact') { arts++; critical.add(id); }
+    else if (n.label === 'ToolCall') calls++;
+  });
+  const revAdj = {};
+  hitEdges.forEach((e) => { (revAdj[e.to] = revAdj[e.to] || []).push(e.from); });
+  const canReach = new Set(critical);
+  const rq = Array.from(critical);
+  while (rq.length) {
+    const c = rq.shift();
+    (revAdj[c] || []).forEach((p) => { if (!canReach.has(p)) { canReach.add(p); rq.push(p); } });
+  }
+  const cuts = [];
+  hitEdges.forEach((e) => {
+    if (e.rel === 'HANDED_OFF_TO' && e.ts >= originTs && canReach.has(e.to)) {
+      cuts.push({ ts: e.ts, prio: 0, text: `Block handoff ${e.from} -> ${e.to} (ts=${e.ts})` });
+    }
+  });
+  impacted.forEach((id) => {
+    const n = nodesById[id];
+    const t = Number(n?.properties?.ts || 0);
+    if (n?.label === 'ToolCall' && t >= originTs && canReach.has(id)) {
+      cuts.push({ ts: t, prio: 1, text: `Block ToolCall ${id} (${n.properties.tool}, ts=${t})` });
+    }
+  });
+  cuts.sort((a, b) => a.ts - b.ts || a.prio - b.prio);
+  const score = Math.min(100, agents * 15 + secrets * 25 + sinks * 30 + arts * 15 + Math.min(20, calls * 3));
+  const cut = cuts.length ? `${cuts[0].text} to sever downstream impact (${secrets} secrets, ${sinks} sinks).` : `Isolate ${nodeId} before downstream propagation.`;
+  return { blast_radius_score: score, impacted_node_ids: impacted, earliest_containment_cut: cut };
+}
+
+async function runBlastRadius() {
+  if (!selectedNodeId) return;
+  let report = null;
+  if (graphData.mode === 'live') {
+    const res = await fetch(`/api/blast-radius?node_id=${encodeURIComponent(selectedNodeId)}&scenario=${encodeURIComponent(currentScenario)}`);
+    if (res.ok) report = await res.json();
+  }
+  if (!report) report = computeStaticBlastRadius(selectedNodeId);
+
+  const cone = new Set([selectedNodeId, ...(report.impacted_node_ids || [])]);
+  highlightedNodes = cone;
+  highlightedEdges = new Set();
+  graphData.edges.forEach((e, idx) => {
+    if (cone.has(e.source) && cone.has(e.target)) highlightedEdges.add(idx);
+  });
+  document.getElementById('blastRadiusCard').style.display = 'block';
+  document.getElementById('blastScore').textContent = `🎯 Blast Radius Score: ${report.blast_radius_score} / 100 (${(report.impacted_node_ids || []).length} downstream nodes)`;
+  document.getElementById('blastCut').textContent = `Earliest Cut: ${report.earliest_containment_cut}`;
+  renderGraph();
+}
+
+document.getElementById('blastRadiusBtn').onclick = () => runBlastRadius();
 
 function renderGraph() {
   viewport.innerHTML = '';
@@ -715,7 +836,7 @@ function renderGraph() {
     g.addEventListener('mousedown', (ev) => {
       ev.stopPropagation();
       dragNode = { id: node.id, startX: ev.clientX, startY: ev.clientY, origX: p.x, origY: p.y };
-      showInspector(`${node.label}: ${node.id}`, node.properties);
+      showInspector(`${node.label}: ${node.id}`, node.properties, null, node.id);
     });
     viewport.appendChild(g);
   });
@@ -1114,11 +1235,29 @@ function loadPayload(payload) {
   requestAnimationFrame(() => fitToScreen());
 }
 
+function startWatchStreamIfEnabled(payload) {
+  const watchBadge = document.getElementById('watchBadge');
+  if (payload.watch) {
+    watchBadge.style.display = 'inline-block';
+    if (!watchSource) {
+      watchSource = new EventSource(`/api/stream?scenario=${encodeURIComponent(currentScenario)}`);
+      watchSource.addEventListener('graph_update', (ev) => {
+        const next = JSON.parse(ev.data);
+        loadPayload(next);
+      });
+    }
+  } else {
+    watchBadge.style.display = 'none';
+  }
+}
+
 async function init() {
   try {
     const res = await fetch('/api/graph');
     if (res.ok) {
-      loadPayload(await res.json());
+      const payload = await res.json();
+      loadPayload(payload);
+      startWatchStreamIfEnabled(payload);
       return;
     }
   } catch (_) {}

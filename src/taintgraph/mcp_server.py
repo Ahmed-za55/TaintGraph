@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 from dataclasses import asdict
 from typing import Any
 
@@ -14,14 +13,10 @@ try:
 except ImportError:  # pragma: no cover - mcp v1 fallback
     from mcp.server.fastmcp import FastMCP
 
+from taintgraph.cypher_guard import CypherValidationError, validate_read_only_cypher
 from taintgraph.gate import evaluate_action
 from taintgraph.rules import DEFAULT_DRIFT_THRESHOLD, run_all_rules
 from taintgraph.store import TaintStore
-
-_MUTATING_CYPHER_RE = re.compile(
-    r"\b(CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP)\b",
-    re.IGNORECASE,
-)
 
 mcp = FastMCP("taintgraph")
 
@@ -137,15 +132,12 @@ def taint_audit_session() -> str:
 @mcp.tool()
 def taint_cypher_query(cypher: str) -> str:
     """Execute a read-only Cypher query against the session .rl store."""
-    if _MUTATING_CYPHER_RE.search(cypher):
-        return json.dumps(
-            {
-                "ok": False,
-                "error": "Mutating Cypher keywords (CREATE, MERGE, DELETE, DETACH, SET, REMOVE, DROP) are rejected.",
-            }
-        )
+    try:
+        safe_cypher = validate_read_only_cypher(cypher)
+    except CypherValidationError as exc:
+        return json.dumps({"ok": False, "error": f"Rejected: {exc}"})
     with TaintStore(_get_db_path(), read_only=True) as store:
-        rows = store.execute(cypher)
+        rows = store.execute(safe_cypher)
     return json.dumps({"ok": True, "rows": rows}, indent=2, default=str)
 
 
