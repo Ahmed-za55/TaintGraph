@@ -8,7 +8,7 @@
 ![Benchmark](https://img.shields.io/badge/Benchmark-16%2F16%20(100%25%20P%2FR)-10b981)
 ![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b)
 
-> **Live Interactive Explorer:** https://ahmed-za55.github.io/TaintGraph/ (includes Time-Travel Wireshark Playback, 1-Click 60s Judge Tour, 3 Forensic Scenarios, and the Interactive Red-Team Sandbox)
+> **Live Interactive Explorer (Zero-Install Relate WASM):** https://ahmed-za55.github.io/TaintGraph/ (runs **real `@relate/relate-wasm@1.4.0` in-browser** for live arbitrary Cypher queries, plus Time-Travel Wireshark Playback, 1-Click 60s Judge Tour, 3 Forensic Scenarios, and the Interactive Red-Team Sandbox)
 
 ## Use case
 

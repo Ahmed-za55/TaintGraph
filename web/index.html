@@ -44,6 +44,7 @@
       letter-spacing: 0.03em; border: 1px solid transparent; white-space: nowrap;
     }
     .badge.live { background: rgba(16,185,129,0.14); color: var(--allow); border-color: rgba(16,185,129,0.4); }
+    .badge.wasm { background: rgba(168,85,247,0.18); color: #d8b4fe; border-color: rgba(168,85,247,0.45); }
     .badge.static { background: rgba(245,158,11,0.14); color: var(--high); border-color: rgba(245,158,11,0.4); }
     .badge.watch {
       background: rgba(16,185,129,0.22); color: #6ee7b7; border-color: #10b981;
@@ -362,6 +363,15 @@ const STATIC_SCENARIOS = {
   'fleet_forensics.rl': './fleet_graph.json',
 };
 
+const CYPHER_SEEDS = {
+  'demo_incident.rl': './demo_incident.cypher',
+  'covert_exfil.rl': './covert_exfil.cypher',
+  'fleet_forensics.rl': './fleet_forensics.cypher',
+};
+
+let wasmDb = null;
+let wasmReady = false;
+
 const PRESETS = {
   trifecta: `MATCH (u:UntrustedSource)<-[:INFLUENCED_BY]-(ta:Agent)-[:HANDED_OFF_TO*0..4]->(a:Agent)-[:CALLS]->(tr:ToolCall)-[:READS]->(s:SensitiveResource),\n      (a)-[:CALLS]->(ts:ToolCall)-[:SENDS_TO]->(e:ExternalSink)\nRETURN u.uri AS source, a.id AS agent, s.path AS secret, ts.tool AS sink_tool, e.host AS sink`,
   contagion: `MATCH (u:UntrustedSource)<-[:INFLUENCED_BY]-(a:Agent)-[:HANDED_OFF_TO*1..4]->(b:Agent)-[:CALLS]->(t:ToolCall)\nRETURN u.id AS source, a.id AS from_agent, b.id AS to_agent, t.id AS call_id, t.tool AS tool, t.status AS status`,
@@ -549,6 +559,9 @@ function renderHeader() {
   if (graphData.mode === 'live') {
     badge.textContent = 'LIVE RELATE (.rl)';
     badge.className = 'badge live';
+  } else if (graphData.mode === 'wasm') {
+    badge.textContent = '⚡ RELATE WASM (IN-BROWSER)';
+    badge.className = 'badge wasm';
   } else {
     badge.textContent = 'STATIC SNAPSHOT';
     badge.className = 'badge static';
@@ -948,6 +961,26 @@ document.getElementById('scenarioSelect').addEventListener('change', async (ev) 
   await switchScenario(ev.target.value);
 });
 
+async function hydrateWasmScenario(scenarioFile) {
+  if (!wasmReady || !wasmDb) return false;
+  const seedUrl = CYPHER_SEEDS[scenarioFile];
+  if (!seedUrl) return false;
+  try {
+    const res = await fetch(seedUrl);
+    if (!res.ok) return false;
+    const script = await res.text();
+    wasmDb.reset();
+    const envs = wasmDb.executeScript(script, null);
+    for (const raw of envs) {
+      const parsed = JSON.parse(raw);
+      if (parsed.error) return false;
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 async function switchScenario(scenarioFile) {
   currentScenario = scenarioFile;
   document.getElementById('scenarioSelect').value = scenarioFile;
@@ -962,7 +995,9 @@ async function switchScenario(scenarioFile) {
   const url = STATIC_SCENARIOS[scenarioFile] || './demo_graph.json';
   const res = await fetch(url);
   if (res.ok) {
-    loadPayload({ ...(await res.json()), mode: 'static' });
+    const payload = await res.json();
+    const hydrated = await hydrateWasmScenario(scenarioFile);
+    loadPayload({ ...payload, mode: hydrated ? 'wasm' : 'static' });
   }
 }
 
@@ -999,6 +1034,55 @@ function runStaticPreset(presetKey, query) {
   return null;
 }
 
+function validateClientCypher(query) {
+  if (!query || !query.trim()) throw new Error('Cypher query must be non-empty.');
+  if (query.length > 4000) throw new Error('Cypher query exceeds 4000 characters.');
+  // Strip block comments, line comments, and string literals
+  let stripped = '';
+  for (let i = 0; i < query.length; i++) {
+    const ch = query[i];
+    if (ch === '/' && query[i + 1] === '*') {
+      const end = query.indexOf('*/', i + 2);
+      if (end === -1) throw new Error('Unterminated block comment.');
+      i = end + 1;
+      continue;
+    }
+    if (ch === '/' && query[i + 1] === '/') {
+      const end = query.indexOf('\n', i + 2);
+      i = end === -1 ? query.length : end;
+      stripped += ' ';
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const q = ch;
+      stripped += q;
+      i++;
+      while (i < query.length) {
+        if (query[i] === '\\' && i + 1 < query.length) { i += 2; continue; }
+        if (query[i] === q) break;
+        i++;
+      }
+      stripped += q;
+      continue;
+    }
+    stripped += ch;
+  }
+  if (stripped.includes(';')) throw new Error("Stacked multi-statement Cypher (';') rejected.");
+  if (/\b(CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|CALL|LOAD|FOREACH|ALTER|GRANT|REVOKE|TERMINATE)\b/i.test(stripped)) {
+    throw new Error('Mutating or procedure Cypher keywords are rejected in read-only mode.');
+  }
+  if (!/^\s*(OPTIONAL\s+MATCH|MATCH|WITH|RETURN|UNWIND|SHOW)\b/i.test(stripped)) {
+    throw new Error('Cypher query must start with MATCH, OPTIONAL MATCH, WITH, RETURN, UNWIND, or SHOW.');
+  }
+  for (const m of stripped.matchAll(/\[[^\]]*\*([^\]]*)\]/g)) {
+    const spec = (m[1] || '').trim();
+    const nums = (spec.match(/\d+/g) || []).map(Number);
+    if (!spec || spec.endsWith('..') || !nums.length || Math.max(...nums) > 10) {
+      throw new Error('Unbounded or >10 hop variable-length pattern rejected.');
+    }
+  }
+}
+
 async function runCypher(presetKey) {
   const query = document.getElementById('cypherInput').value.trim();
   const meta = document.getElementById('cypherMeta');
@@ -1018,6 +1102,24 @@ async function runCypher(presetKey) {
     }
     meta.textContent = `${data.count} rows · ${data.elapsed_ms} ms (live Relate)`;
     out.textContent = JSON.stringify(data.rows, null, 2);
+  } else if (graphData.mode === 'wasm' && wasmReady && wasmDb) {
+    try {
+      validateClientCypher(query);
+      const t0 = performance.now();
+      const env = JSON.parse(wasmDb.execute(query, null));
+      const elapsed = (performance.now() - t0).toFixed(2);
+      if (env.error) {
+        meta.textContent = 'WASM Cypher Error';
+        out.textContent = JSON.stringify({ error: env.error }, null, 2);
+        return;
+      }
+      const rows = env.rows || [];
+      meta.textContent = `${rows.length} rows · ${elapsed} ms (Relate WASM)`;
+      out.textContent = JSON.stringify(rows, null, 2);
+    } catch (err) {
+      meta.textContent = 'Blocked / Error';
+      out.textContent = JSON.stringify({ error: String(err.message || err) }, null, 2);
+    }
   } else {
     const precomputed = runStaticPreset(presetKey, query);
     if (precomputed !== null) {
@@ -1266,6 +1368,19 @@ function startWatchStreamIfEnabled(payload) {
   }
 }
 
+async function initRelateWasm() {
+  try {
+    const mod = await import('./vendor/relate-wasm/relate.js');
+    await mod.default();
+    wasmDb = new mod.RelateDb();
+    wasmReady = true;
+    return true;
+  } catch (_) {
+    wasmReady = false;
+    return false;
+  }
+}
+
 async function init() {
   try {
     const res = await fetch('/api/graph');
@@ -1279,7 +1394,10 @@ async function init() {
   try {
     const res = await fetch('./demo_graph.json');
     if (res.ok) {
-      loadPayload({ ...(await res.json()), mode: 'static' });
+      const payload = await res.json();
+      await initRelateWasm();
+      const hydrated = await hydrateWasmScenario('demo_incident.rl');
+      loadPayload({ ...payload, mode: hydrated ? 'wasm' : 'static' });
     }
   } catch (err) {
     document.getElementById('inspectorTitle').textContent = 'Failed to load graph';
