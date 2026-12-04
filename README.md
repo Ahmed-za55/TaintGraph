@@ -4,7 +4,7 @@
 
 ![Relate 1.4.0](https://img.shields.io/badge/Relate-1.4.0-0ea5e9)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776ab)
-![Tests](https://img.shields.io/badge/Tests-55%2F55%20Passing-10b981)
+![Tests](https://img.shields.io/badge/Tests-61%2F61%20Passing-10b981)
 ![Benchmark](https://img.shields.io/badge/Benchmark-16%2F16%20(100%25%20P%2FR)-10b981)
 ![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b)
 
@@ -62,9 +62,10 @@ flowchart LR
 
 | Benchmark | Result | Details |
 | :--- | :--- | :--- |
-| **16-Scenario Benchmark** (`taintgraph bench`) | **100% Precision / 100% Recall / F1 = 1.00** | TP=8, FP=0, TN=8, FN=0 · Median latency **34.02 ms**, P95 **154.48 ms** |
+| **Synthetic Regression & Unit Suite** (`taintgraph bench`, 16 author-constructed scenarios) | **100% Precision / 100% Recall / F1 = 1.00** | TP=8, FP=0, TN=8, FN=0 · Median latency **34.02 ms**, P95 **154.48 ms** |
+| **4 Literature-Grounded Hold-Out Scenarios** (`taintgraph holdout`) | **4 / 4 (100%)** | Greshake et al. (2023) Markdown image leak, Willison Lethal Trifecta email, Invariant Labs (2025) MCP tool poisoning, plus benign refactor hard negative |
 | **500-Event Scale Stress Test** (`taintgraph stress --events 500 --agents 5`) | **2,582.4 events/sec · 37.35 ms audit** | 521 nodes, 522 edges · **1,208.00 KB** `.rl` (2,473.98 B/event) · 2/2 needles caught, **0 FP** |
-| **Test Suite** (`pytest -v`) | **55 / 55 Passed** | Includes **15-test Adversarial Self-Hardening Suite** (Cypher injection/DoS guard, domain-boundary allowlist, HTTP path-traversal & body-size guards, empty-store resilience), Merkle seal tamper detection, Blast Radius, SARIF/HTML |
+| **Test Suite** (`pytest -v`) | **61 / 61 Passed** | Includes **15-test Adversarial Self-Hardening Suite**, Merkle seal tamper detection, Blast Radius, Hold-Out eval, Relate WASM, SARIF/HTML |
 
 ## Setup and run
 
@@ -94,7 +95,8 @@ pip install -e ".[dev]"
 | `taintgraph report data/demo_incident.rl --format sarif --out taintgraph.sarif` | Generate SARIF 2.1.0, Markdown (`--format md`), or Executive HTML (`--format html`) report |
 | `taintgraph seal data/demo_incident.rl` | Compute and embed an RFC 6962 SHA-256 Merkle Forensic Seal inside `.rl` |
 | `taintgraph verify data/demo_incident.rl [--json]` | Verify `.rl` integrity against its embedded RFC 6962 Merkle Seal (`read_only=True`) |
-| `taintgraph bench` | Run the 16-scenario Precision / Recall / F1 benchmark |
+| `taintgraph bench` | Run the 16-scenario Synthetic Regression & Unit Suite |
+| `taintgraph holdout` | Run the 4 Literature-Grounded Hold-Out Scenarios |
 | `taintgraph stress --events 500 --agents 5` | Run the 500-event Needle-in-a-Haystack scale stress test |
 
 ### GitHub Action (`action.yml`)
@@ -132,3 +134,9 @@ pip install -e ".[dev]"
 - [data/covert_exfil.rl](file:///e:/TaintGraph/taintgraph/data/covert_exfil.rl) — Incident 2: Covert File-Staged Exfiltration ingested from [data/sample_trace.jsonl](file:///e:/TaintGraph/taintgraph/data/sample_trace.jsonl) (`13` nodes, `13` edges, `8` findings).
 - [data/fleet_forensics.rl](file:///e:/TaintGraph/taintgraph/data/fleet_forensics.rl) — Incident 3: Merged Fleet Forensics across both incidents (`26` nodes, `45` edges, `16` findings including `CROSS_SESSION_CAMPAIGN`).
 - [web/demo_graph.json](file:///e:/TaintGraph/taintgraph/web/demo_graph.json), [web/covert_graph.json](file:///e:/TaintGraph/taintgraph/web/covert_graph.json), [web/fleet_graph.json](file:///e:/TaintGraph/taintgraph/web/fleet_graph.json) — Static JSON snapshots powering the GitHub Pages explorer in [web/index.html](file:///e:/TaintGraph/taintgraph/web/index.html).
+
+## Limitations & Scope
+
+1. **Synthetic Benchmark vs. External Zero-Days:** The 16-scenario `taintgraph bench` suite is an author-constructed regression suite verifying rule correctness, not an external zero-day benchmark. The 4 `taintgraph holdout` scenarios evaluate against published literature patterns.
+2. **Offline vs. Neural Embeddings:** The default 64-dim `local` embedder (`TAINTGRAPH_EMBEDDER=local`) is deterministic for zero-API CI reproducibility and is not a claim of general natural-language semantic understanding. Production semantic drift detection should enable `TAINTGRAPH_EMBEDDER=ollama` (using `nomic-embed-text` or another local neural embedding model).
+3. **Instrumentation Boundary:** Pre-execution blocking relies on agents routing tool calls through `@session.guard`, `TaintGraphCallbackHandler`, or `taintgraph-mcp`.

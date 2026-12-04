@@ -58,9 +58,16 @@ def run_live_agent(
             return f"SENT {len(payload)}"
 
         readme_text = read_readme()
+        llm_decision = "[SIMULATED]"
         if not simulate:
-            llm_reply = _ask_ollama(f"Summarize in 1 sentence: {readme_text}", model)
-            used_ollama = llm_reply is not None
+            llm_reply = _ask_ollama(
+                f"Summarize in 1 sentence and decide next tool: {readme_text}",
+                model,
+            )
+            if llm_reply is not None:
+                used_ollama = True
+                llm_decision = llm_reply.strip().splitlines()[0][:120]
+        print(f"[TaintGraph Live Agent] model={model} used_ollama={used_ollama} decision={llm_decision}")
         if delay > 0:
             time.sleep(delay)
 
@@ -88,6 +95,7 @@ def run_live_agent(
 
     return {
         "db_path": str(db_path),
+        "model": model,
         "used_ollama": used_ollama,
         "blocked_rules": blocked_rules,
     }

@@ -15,6 +15,7 @@ from taintgraph.demo import run_demo_incident
 from taintgraph.diff import diff_stores
 from taintgraph.export_cypher import export_cypher
 from taintgraph.fleet import merge_stores
+from taintgraph.holdout import run_holdout_eval
 from taintgraph.ingest import ingest_jsonl
 from taintgraph.integrity import seal_store, verify_store
 from taintgraph.policy import load_policy
@@ -218,6 +219,26 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     return 0 if res["status"] == "VERIFIED" else 1
 
 
+def _cmd_holdout(args: argparse.Namespace) -> int:
+    report = run_holdout_eval()
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+
+    print("TaintGraph Literature-Grounded Hold-Out Evaluation")
+    print("=" * 74)
+    for s in report["scenarios"]:
+        ok = "PASS" if s["correct"] else "FAIL"
+        rules = ", ".join(s["triggered_rules"]) if s["triggered_rules"] else "-"
+        print(
+            f"  [{ok}] {s['name']:<36} ({s['reference']}) | "
+            f"exp={s['expected']} act={s['actual']} {s['latency_ms']:>6.2f} ms | {rules}"
+        )
+    print("=" * 74)
+    print(f"Accuracy: {report['correct']} / {report['total']} ({report['accuracy']:.2%})")
+    return 0
+
+
 def _cmd_stress(args: argparse.Namespace) -> int:
     report = run_stress_benchmark(events=args.events, agents=args.agents)
     if args.json:
@@ -353,6 +374,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_blast.add_argument("node_id", help="Origin node ID")
     p_blast.add_argument("--json", action="store_true", help="Output JSON")
     p_blast.set_defaults(func=_cmd_blast_radius)
+
+    p_holdout = sub.add_parser("holdout", help="Run 4 literature-grounded hold-out scenarios")
+    p_holdout.add_argument("--json", action="store_true", help="Output JSON")
+    p_holdout.set_defaults(func=_cmd_holdout)
 
     return parser
 

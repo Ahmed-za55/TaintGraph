@@ -1,10 +1,19 @@
-"""Deterministic, zero-dependency local semantic embedder for TaintGraph."""
+"""Pluggable embedder for TaintGraph (`local` deterministic offline default + `ollama` neural).
+
+Note: The default `local` backend is a deterministic, zero-API offline test embedder
+using domain-keyword subspaces and blake2b feature hashing for reproducible CI/testing;
+it is NOT a claim of general natural-language semantic understanding. For production
+semantic drift detection, set `TAINTGRAPH_EMBEDDER=ollama` (with `nomic-embed-text`).
+"""
 
 from __future__ import annotations
 
 import hashlib
+import json
 import math
+import os
 import re
+import urllib.request
 
 EMBEDDING_DIM = 64
 
@@ -137,8 +146,8 @@ def _signed_hash(feature: str, num_buckets: int) -> tuple[int, float]:
     return bucket, sign
 
 
-def embed_text(text: str) -> list[float]:
-    """Return a deterministic 64-dim L2-normalized embedding for `text`."""
+def _embed_local(text: str) -> list[float]:
+    """Return a deterministic 64-dim L2-normalized embedding for `text` (offline test backend)."""
     vec = [0.0] * EMBEDDING_DIM
     lowered = text.lower()
     tokens = _TOKEN_RE.findall(lowered)
@@ -168,6 +177,53 @@ def embed_text(text: str) -> list[float]:
         vec[0] = 1.0
         return vec
     return [x / norm for x in vec]
+
+
+def _project_to_dim(raw_vec: list[float], target_dim: int = EMBEDDING_DIM) -> list[float]:
+    """Deterministically project an arbitrary-dim neural embedding to `target_dim` and L2-normalize."""
+    if len(raw_vec) == target_dim:
+        norm = math.sqrt(sum(x * x for x in raw_vec))
+        return [x / norm for x in raw_vec] if norm > 0 else [1.0] + [0.0] * (target_dim - 1)
+    out = [0.0] * target_dim
+    for idx, val in enumerate(raw_vec):
+        bucket, sign = _signed_hash(f"proj:{idx}", target_dim)
+        out[bucket] += sign * float(val)
+    norm = math.sqrt(sum(x * x for x in out))
+    if norm == 0.0:
+        out[0] = 1.0
+        return out
+    return [x / norm for x in out]
+
+
+def _embed_ollama(text: str) -> list[float] | None:
+    """Fetch a neural embedding from local Ollama, returning None if unreachable."""
+    model = os.environ.get("TAINTGRAPH_OLLAMA_EMBED_MODEL", "nomic-embed-text")
+    url = os.environ.get("TAINTGRAPH_OLLAMA_URL", "http://localhost:11434/api/embeddings")
+    req = urllib.request.Request(
+        url,
+        data=json.dumps({"model": model, "prompt": text}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=2.5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            emb = data.get("embedding")
+            if isinstance(emb, list) and emb:
+                return _project_to_dim([float(x) for x in emb], EMBEDDING_DIM)
+    except Exception:
+        return None
+    return None
+
+
+def embed_text(text: str) -> list[float]:
+    """Return a 64-dim L2-normalized embedding using `TAINTGRAPH_EMBEDDER` (`local` or `ollama`)."""
+    backend = os.environ.get("TAINTGRAPH_EMBEDDER", "local").strip().lower()
+    if backend == "ollama":
+        neural = _embed_ollama(text)
+        if neural is not None:
+            return neural
+    return _embed_local(text)
 
 
 def cosine_similarity(a: list[float], b: list[float]) -> float:
