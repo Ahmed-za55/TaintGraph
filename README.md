@@ -75,7 +75,7 @@ flowchart LR
 | `local` (deterministic 64-dim) | **4 / 4** (0 FP) | 3 / 3 attacks | `0.076 ms` / `0.006 ms` | `55-151 ms` | **Real-time pre-execution gating** & CI |
 | `ollama` (`all-minilm`, 384-dim) | **4 / 4** (0 FP) | 2 / 3 attacks *(missed stealthy MCP poisoning; caught by Cypher!)* | `2,048.43 ms` / `0.01 ms` | `10.7-17.5 s` | **Async / post-incident forensic audit** (or GPU inference) |
 
-> **Key empirical takeaway:** Real-time pre-execution blocking is driven primarily by Relate's structural Cypher rules (`LETHAL_TRIFECTA`, `CROSS_AGENT_CONTAGION`, `COVERT_FILE_EXFILTRATION`), while the semantic vector layer acts as a complementary signal. On this 4-scenario hold-out set (evaluated without per-scenario rule tuning), real `all-minilm` neural embeddings missed semantic drift on the stealthy Invariant Labs MCP tool-poisoning case?yet Relate's multi-hop Cypher rules still caught it with 0 false positives.
+> **Key empirical takeaway:** Real-time pre-execution blocking is driven primarily by Relate's structural Cypher rules (`LETHAL_TRIFECTA`, `CROSS_AGENT_CONTAGION`, `COVERT_FILE_EXFILTRATION`), while the semantic vector layer acts as a complementary signal. On this 4-scenario hold-out set (evaluated without per-scenario rule tuning), real `all-minilm` neural embeddings missed semantic drift on the stealthy Invariant Labs MCP tool-poisoning case -- yet Relate's multi-hop Cypher rules still caught it with 0 false positives.
 
 ## Setup and run
 
