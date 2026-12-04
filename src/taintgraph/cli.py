@@ -236,6 +236,13 @@ def _cmd_holdout(args: argparse.Namespace) -> int:
         )
     print("=" * 74)
     print(f"Accuracy: {report['correct']} / {report['total']} ({report['accuracy']:.2%})")
+    emb = report.get("embedder", {})
+    if emb:
+        print(
+            f"Embedder: backend={emb.get('backend')} | "
+            f"cold={emb.get('cold_ms')} ms, warm={emb.get('warm_ms')} ms | "
+            f"cache(hits={emb.get('hits')}, misses={emb.get('misses')}, size={emb.get('size')})"
+        )
     return 0
 
 
@@ -377,6 +384,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_holdout = sub.add_parser("holdout", help="Run 4 literature-grounded hold-out scenarios")
     p_holdout.add_argument("--json", action="store_true", help="Output JSON")
+    p_holdout.add_argument(
+        "--profile-embedder",
+        action="store_true",
+        help="Include embedder cold/warm latency and cache profile",
+    )
     p_holdout.set_defaults(func=_cmd_holdout)
 
     return parser

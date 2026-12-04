@@ -55,7 +55,7 @@ def test_embedder_local_vs_ollama_fallback_and_projection(
 def test_readme_limitations_and_exact_test_count() -> None:
     readme = README_PATH.read_text(encoding="utf-8")
     assert "## Limitations & Scope" in readme
-    assert "61 / 61 Passed" in readme
-    assert "61%2F61" in readme
+    assert "63 / 63 Passed" in readme
+    assert "63%2F63" in readme
     assert "TAINTGRAPH_EMBEDDER=ollama" in readme
     assert "taintgraph holdout" in readme

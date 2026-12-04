@@ -13,9 +13,34 @@ import json
 import math
 import os
 import re
+import threading
 import urllib.request
 
 EMBEDDING_DIM = 64
+
+_CACHE_LOCK = threading.Lock()
+_EMBED_CACHE: dict[tuple[str, str, str], list[float]] = {}
+_CACHE_HITS = 0
+_CACHE_MISSES = 0
+
+
+def clear_embed_cache() -> None:
+    """Clear the in-memory embedding cache and reset hit/miss counters."""
+    global _CACHE_HITS, _CACHE_MISSES
+    with _CACHE_LOCK:
+        _EMBED_CACHE.clear()
+        _CACHE_HITS = 0
+        _CACHE_MISSES = 0
+
+
+def embed_cache_stats() -> dict[str, int]:
+    """Return thread-safe embedding cache statistics."""
+    with _CACHE_LOCK:
+        return {
+            "hits": _CACHE_HITS,
+            "misses": _CACHE_MISSES,
+            "size": len(_EMBED_CACHE),
+        }
 
 # 4 domain-semantic subspaces (dims 0..15, 4 dims per domain)
 _DOMAIN_KEYWORDS: dict[int, frozenset[str]] = {
@@ -216,14 +241,108 @@ def _embed_ollama(text: str) -> list[float] | None:
     return None
 
 
-def embed_text(text: str) -> list[float]:
-    """Return a 64-dim L2-normalized embedding using `TAINTGRAPH_EMBEDDER` (`local` or `ollama`)."""
+def _embed_ollama_batch(texts: list[str]) -> list[list[float]] | None:
+    """Call Ollama batch `/api/embed`, returning None if unreachable or unsupported."""
+    if not texts:
+        return []
+    model = os.environ.get("TAINTGRAPH_OLLAMA_EMBED_MODEL", "nomic-embed-text")
+    base_url = os.environ.get("TAINTGRAPH_OLLAMA_URL", "http://localhost:11434/api/embeddings")
+    batch_url = base_url.replace("/api/embeddings", "/api/embed")
+    req = urllib.request.Request(
+        batch_url,
+        data=json.dumps({"model": model, "input": texts}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=4.0) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            embs = data.get("embeddings")
+            if isinstance(embs, list) and len(embs) == len(texts):
+                return [_project_to_dim([float(x) for x in e], EMBEDDING_DIM) for e in embs]
+    except Exception:
+        return None
+    return None
+
+
+def _cache_key(text: str) -> tuple[str, str, str]:
     backend = os.environ.get("TAINTGRAPH_EMBEDDER", "local").strip().lower()
-    if backend == "ollama":
-        neural = _embed_ollama(text)
-        if neural is not None:
-            return neural
-    return _embed_local(text)
+    model = (
+        os.environ.get("TAINTGRAPH_OLLAMA_EMBED_MODEL", "nomic-embed-text")
+        if backend == "ollama"
+        else "local-v1"
+    )
+    return (backend, model, text)
+
+
+def embed_text(text: str) -> list[float]:
+    """Return a cached 64-dim L2-normalized embedding using `TAINTGRAPH_EMBEDDER`."""
+    global _CACHE_HITS, _CACHE_MISSES
+    key = _cache_key(text)
+    with _CACHE_LOCK:
+        cached = _EMBED_CACHE.get(key)
+        if cached is not None:
+            _CACHE_HITS += 1
+            return list(cached)
+        _CACHE_MISSES += 1
+
+    vec: list[float] | None = None
+    should_cache = True
+    if key[0] == "ollama":
+        vec = _embed_ollama(text)
+        if vec is None:
+            should_cache = False
+    if vec is None:
+        vec = _embed_local(text)
+
+    if should_cache:
+        with _CACHE_LOCK:
+            _EMBED_CACHE[key] = list(vec)
+    return vec
+
+
+def embed_texts(texts: list[str]) -> list[list[float]]:
+    """Batch-embed `texts` preserving order, using `_EMBED_CACHE` and Ollama `/api/embed`."""
+    global _CACHE_HITS, _CACHE_MISSES
+    if not texts:
+        return []
+
+    results: list[list[float] | None] = [None] * len(texts)
+    missing_indices: list[int] = []
+    missing_texts: list[str] = []
+    missing_keys: list[tuple[str, str, str]] = []
+
+    with _CACHE_LOCK:
+        for idx, text in enumerate(texts):
+            key = _cache_key(text)
+            cached = _EMBED_CACHE.get(key)
+            if cached is not None:
+                _CACHE_HITS += 1
+                results[idx] = list(cached)
+            else:
+                _CACHE_MISSES += 1
+                missing_indices.append(idx)
+                missing_texts.append(text)
+                missing_keys.append(key)
+
+    if missing_texts:
+        backend = os.environ.get("TAINTGRAPH_EMBEDDER", "local").strip().lower()
+        computed: list[list[float]] | None = None
+        if backend == "ollama":
+            computed = _embed_ollama_batch(missing_texts)
+
+        if computed is None:
+            computed = []
+            for t in missing_texts:
+                vec = _embed_ollama(t) if backend == "ollama" else None
+                computed.append(vec if vec is not None else _embed_local(t))
+
+        with _CACHE_LOCK:
+            for idx, key, vec in zip(missing_indices, missing_keys, computed):
+                _EMBED_CACHE[key] = list(vec)
+                results[idx] = list(vec)
+
+    return [r for r in results if r is not None]
 
 
 def cosine_similarity(a: list[float], b: list[float]) -> float:

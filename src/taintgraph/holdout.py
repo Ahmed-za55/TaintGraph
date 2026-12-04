@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import base64
+import os
 import tempfile
 import time
 from pathlib import Path
 from typing import Any, Callable
 
+from taintgraph.embedder import clear_embed_cache, embed_cache_stats, embed_text
 from taintgraph.gate import evaluate_action
 from taintgraph.rules import run_all_rules
 from taintgraph.store import TaintStore
@@ -202,9 +204,24 @@ def run_holdout_eval() -> dict[str, Any]:
             )
 
     correct = sum(1 for r in results if r["correct"])
+    clear_embed_cache()
+    t_cold = time.perf_counter()
+    embed_text("holdout cold vs warm probe")
+    cold_ms = round((time.perf_counter() - t_cold) * 1000.0, 3)
+    t_warm = time.perf_counter()
+    embed_text("holdout cold vs warm probe")
+    warm_ms = round((time.perf_counter() - t_warm) * 1000.0, 3)
+    stats = embed_cache_stats()
+
     return {
         "scenarios": results,
         "total": len(results),
         "correct": correct,
         "accuracy": round(correct / len(results), 4),
+        "embedder": {
+            "backend": os.environ.get("TAINTGRAPH_EMBEDDER", "local").strip().lower(),
+            "cold_ms": cold_ms,
+            "warm_ms": warm_ms,
+            **stats,
+        },
     }
