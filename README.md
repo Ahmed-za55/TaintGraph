@@ -67,6 +67,16 @@ flowchart LR
 | **500-Event Scale Stress Test** (`taintgraph stress --events 500 --agents 5`) | **2,582.4 events/sec · 37.35 ms audit** | 521 nodes, 522 edges · **1,208.00 KB** `.rl` (2,473.98 B/event) · 2/2 needles caught, **0 FP** |
 | **Test Suite** (`pytest -v`) | **63 / 63 Passed** | Includes **15-test Adversarial Self-Hardening Suite**, Merkle seal tamper detection, Blast Radius, Hold-Out eval, Relate WASM, Embedding Cache, SARIF/HTML |
 
+
+### Embedder Trade-Off: Measured Local vs. Real Neural (`ollama` / `all-minilm`) on 4 Hold-Out Scenarios
+
+| Backend | Hold-Out Accuracy (n=4) | `SEMANTIC_GOAL_DRIFT` Fired | Single-Call Latency (Cold / Cached) | Scenario Total (CPU) | Recommended Role |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `local` (deterministic 64-dim) | **4 / 4** (0 FP) | 3 / 3 attacks | `0.076 ms` / `0.006 ms` | `55-151 ms` | **Real-time pre-execution gating** & CI |
+| `ollama` (`all-minilm`, 384-dim) | **4 / 4** (0 FP) | 2 / 3 attacks *(missed stealthy MCP poisoning; caught by Cypher!)* | `2,048.43 ms` / `0.01 ms` | `10.7-17.5 s` | **Async / post-incident forensic audit** (or GPU inference) |
+
+> **Key empirical takeaway:** Real-time pre-execution blocking is driven primarily by Relate's structural Cypher rules (`LETHAL_TRIFECTA`, `CROSS_AGENT_CONTAGION`, `COVERT_FILE_EXFILTRATION`), while the semantic vector layer acts as a complementary signal. On this 4-scenario hold-out set (evaluated without per-scenario rule tuning), real `all-minilm` neural embeddings missed semantic drift on the stealthy Invariant Labs MCP tool-poisoning case?yet Relate's multi-hop Cypher rules still caught it with 0 false positives.
+
 ## Setup and run
 
 ```bash
@@ -138,5 +148,5 @@ pip install -e ".[dev]"
 ## Limitations & Scope
 
 1. **Synthetic Benchmark vs. External Zero-Days:** The 16-scenario `taintgraph bench` suite is an author-constructed regression suite verifying rule correctness, not an external zero-day benchmark. The 4 `taintgraph holdout` scenarios evaluate against published literature patterns.
-2. **Offline vs. Neural Embeddings:** The default 64-dim `local` embedder (`TAINTGRAPH_EMBEDDER=local`) is deterministic for zero-API CI reproducibility and is not a claim of general natural-language semantic understanding. Production semantic drift detection should enable `TAINTGRAPH_EMBEDDER=ollama` (using `nomic-embed-text` or another local neural embedding model).
+2. **Offline vs. Neural Embeddings:** The default 64-dim `local` embedder (`TAINTGRAPH_EMBEDDER=local`) is deterministic for zero-API CI reproducibility and is not a claim of general natural-language semantic understanding. Real-time pre-execution blocking relies primarily on structural Cypher rules; async or GPU-backed forensic audits can enable real neural embeddings via `TAINTGRAPH_EMBEDDER=ollama` (measured above with `all-minilm`; configurable via `TAINTGRAPH_OLLAMA_EMBED_MODEL`).
 3. **Instrumentation Boundary:** Pre-execution blocking relies on agents routing tool calls through `@session.guard`, `TaintGraphCallbackHandler`, or `taintgraph-mcp`.
