@@ -8,7 +8,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from taintgraph.ablation import run_ablation
+from taintgraph.ablation import run_ablation, run_adversarial_probe
 from taintgraph.benchmark import run_benchmark
 from taintgraph.blast_radius import compute_blast_radius
 from taintgraph.cypher_guard import CypherValidationError, validate_read_only_cypher
@@ -270,6 +270,18 @@ def _cmd_stress(args: argparse.Namespace) -> int:
 
 
 def _cmd_ablate(args: argparse.Namespace) -> int:
+    if args.adversarial:
+        report = run_adversarial_probe()
+        print("TaintGraph Adversarial Boundary Probe")
+        print(f"Caught: {report['caught']} / {report['cases']} | Expected outcomes matched: {report['correct']} / {report['cases']}")
+        print("| Case | Expected | Observed | Result | Reason / boundary |")
+        print("| :--- | :--- | :--- | :--- | :--- |")
+        for item in report["results"]:
+            expected = "caught" if item["expected_catch"] else "bypass"
+            observed = "caught" if item["caught"] else "bypassed"
+            result = "MATCH" if item["correct"] else "MISMATCH"
+            print(f"| {item['case']} | {expected} | {observed} | {result} | {item['rationale']} |")
+        return 0
     report = run_ablation(cases=args.cases, seed=args.seed)
     if args.json:
         print(json.dumps(report, indent=2))
@@ -415,6 +427,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ablate = sub.add_parser("ablate", help="Run the parameterized synthetic baseline ablation suite")
     p_ablate.add_argument("--cases", type=int, default=200, help="Total evaluation cases (default: 200)")
     p_ablate.add_argument("--seed", type=int, default=42, help="Deterministic scenario seed (default: 42)")
+    p_ablate.add_argument("--adversarial", action="store_true", help="Run the fixed 10-case adversarial boundary probe")
     p_ablate.add_argument("--json", action="store_true", help="Output JSON")
     p_ablate.set_defaults(func=_cmd_ablate)
 

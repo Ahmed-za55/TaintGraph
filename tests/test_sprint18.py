@@ -5,7 +5,7 @@ import math
 
 import pytest
 
-from taintgraph.ablation import run_ablation
+from taintgraph.ablation import run_ablation, run_adversarial_probe
 from taintgraph.cli import main as cli_main
 
 
@@ -48,4 +48,13 @@ def test_ablation_cli_markdown_and_exit_code(capsys: pytest.CaptureFixture[str])
     assert "Parameterized Synthetic Ablation Suite" in output
     assert "| Baseline | TP | FP | TN | FN | Precision | Recall | F1 | FPR | Median (ms) |" in output
     assert re.search(r"\| TaintGraph \(Relate Graph\) \|", output)
+
+
+def test_adversarial_boundary_probe_has_ten_deterministic_cases() -> None:
+    first = run_adversarial_probe()
+    second = run_adversarial_probe()
+    assert first == second
+    assert first["cases"] == 10
+    assert first["caught"] == 5
+    assert all(item["correct"] for item in first["results"])
 
