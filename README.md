@@ -1,6 +1,6 @@
 # TaintGraph
 
-**Wireshark for AI Agents:** an embedded runtime provenance, taint-tracking, and pre-execution security gate powered by a single-file **Relate** graph.
+Wireshark for AI agents: catch multi-hop prompt injection and secret exfiltration in one Relate (.rl) file.
 
 ![Relate 1.4.0](https://img.shields.io/badge/Relate-1.4.0-0ea5e9)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776ab)
@@ -65,7 +65,20 @@ flowchart LR
 | **Synthetic Regression & Unit Suite** (`taintgraph bench`, 16 author-constructed scenarios) | **100% Precision / 100% Recall / F1 = 1.00** | TP=8, FP=0, TN=8, FN=0 · Median latency **34.02 ms**, P95 **154.48 ms** |
 | **4 Literature-Grounded Hold-Out Scenarios** (`taintgraph holdout`) | **4 / 4 (100%)** | Greshake et al. (2023) Markdown image leak, Willison Lethal Trifecta email, Invariant Labs (2025) MCP tool poisoning, plus benign refactor hard negative |
 | **500-Event Scale Stress Test** (`taintgraph stress --events 500 --agents 5`) | **2,582.4 events/sec · 37.35 ms audit** | 521 nodes, 522 edges · **1,208.00 KB** `.rl` (2,473.98 B/event) · 2/2 needles caught, **0 FP** |
+| **200-Case Parameterized Synthetic Ablation Suite** (`taintgraph ablate --cases 200`) | See measured comparison below | Balanced attacks and benign hard negatives across prompt injection, exfiltration, cross-agent contagion, obfuscated payloads, and developer workflows; this is synthetic, not external production traffic. |
 | **Test Suite** (`pytest -v`) | **63 / 63 Passed** | Includes **15-test Adversarial Self-Hardening Suite**, Merkle seal tamper detection, Blast Radius, Hold-Out eval, Relate WASM, Embedding Cache, SARIF/HTML |
+
+#### Parameterized Synthetic Baseline Ablation (200 cases, seed 42)
+
+The same 200 generated cases are evaluated against all three baselines. This parameterized synthetic ablation suite is not external production traffic.
+
+<!-- SPRINT18_ABLATION_TABLE_START -->
+| Baseline | TP | FP | TN | FN | Precision | Recall | F1 | FPR | Median (ms) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Flat-Log Heuristic | 38 | 25 | 75 | 62 | 60.32% | 38.00% | 0.4663 | 25.00% | 1.20 |
+| Vector-Only Guard | 51 | 25 | 75 | 49 | 67.11% | 51.00% | 0.5795 | 25.00% | 0.70 |
+| TaintGraph (Relate Graph) | 100 | 0 | 100 | 0 | 100.00% | 100.00% | 1.0000 | 0.00% | 4.78 |
+<!-- SPRINT18_ABLATION_TABLE_END -->
 
 
 ### Embedder Trade-Off: Measured Local vs. Real Neural (`ollama` / `all-minilm`) on 4 Hold-Out Scenarios
@@ -108,6 +121,7 @@ pip install -e ".[dev]"
 | `taintgraph bench` | Run the 16-scenario Synthetic Regression & Unit Suite |
 | `taintgraph holdout` | Run the 4 Literature-Grounded Hold-Out Scenarios |
 | `taintgraph stress --events 500 --agents 5` | Run the 500-event Needle-in-a-Haystack scale stress test |
+| `taintgraph ablate --cases 200 --seed 42` | Compare flat-log, local-vector, and Relate graph baselines on a parameterized synthetic suite |
 
 ### GitHub Action (`action.yml`)
 

@@ -8,6 +8,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from taintgraph.ablation import run_ablation
 from taintgraph.benchmark import run_benchmark
 from taintgraph.blast_radius import compute_blast_radius
 from taintgraph.cypher_guard import CypherValidationError, validate_read_only_cypher
@@ -268,6 +269,26 @@ def _cmd_stress(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_ablate(args: argparse.Namespace) -> int:
+    report = run_ablation(cases=args.cases, seed=args.seed)
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+
+    print("TaintGraph Parameterized Synthetic Ablation Suite")
+    print(f"Cases: {report['cases']} ({report['attack_cases']} attacks / {report['benign_cases']} benign) | Seed: {report['seed']}")
+    print()
+    print("| Baseline | TP | FP | TN | FN | Precision | Recall | F1 | FPR | Median (ms) |")
+    print("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+    for row in report["results"]:
+        print(
+            f"| {row['detector']} | {row['tp']} | {row['fp']} | {row['tn']} | {row['fn']} | "
+            f"{row['precision']:.2%} | {row['recall']:.2%} | {row['f1']:.4f} | "
+            f"{row['fpr']:.2%} | {row['median_ms']:.2f} |"
+        )
+    return 0
+
+
 def _cmd_blast_radius(args: argparse.Namespace) -> int:
     report = compute_blast_radius(args.db_path, args.node_id)
     if args.json:
@@ -390,6 +411,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Include embedder cold/warm latency and cache profile",
     )
     p_holdout.set_defaults(func=_cmd_holdout)
+
+    p_ablate = sub.add_parser("ablate", help="Run the parameterized synthetic baseline ablation suite")
+    p_ablate.add_argument("--cases", type=int, default=200, help="Total evaluation cases (default: 200)")
+    p_ablate.add_argument("--seed", type=int, default=42, help="Deterministic scenario seed (default: 42)")
+    p_ablate.add_argument("--json", action="store_true", help="Output JSON")
+    p_ablate.set_defaults(func=_cmd_ablate)
 
     return parser
 

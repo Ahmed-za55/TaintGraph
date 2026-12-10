@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "taintgraph"
 version = "0.1.0"
-description = "TaintGraph — Wireshark for AI Agents: Provenance & Lethal Trifecta taint tracking on Relate"
+description = "Wireshark for AI agents: catch multi-hop prompt injection and secret exfiltration in one Relate (.rl) file."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
