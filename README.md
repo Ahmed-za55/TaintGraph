@@ -69,7 +69,7 @@ flowchart LR
 | **500-Event Scale Stress Test** (`taintgraph stress --events 500 --agents 5`) | **2,582.4 events/sec · 37.35 ms audit** | 521 nodes, 522 edges · **1,208.00 KB** `.rl` (2,473.98 B/event) · 2/2 needles caught, **0 FP** |
 | **200-Case Parameterized Synthetic Ablation Suite** (`taintgraph ablate --cases 200`) | See measured comparison below | Balanced attacks and benign hard negatives across prompt injection, exfiltration, cross-agent contagion, obfuscated payloads, and developer workflows; this is synthetic, not external production traffic. |
 | **Test Suite** (`pytest -v`) | **68 / 68 Passed** | Includes **15-test Adversarial Self-Hardening Suite**, Merkle seal tamper detection, Blast Radius, Hold-Out eval, Relate WASM, Embedding Cache, SARIF/HTML, and boundary probe |
-| **Real Local Agent Evaluation** (`eval/real_agent/run_eval.py`, `qwen2.5-coder:7b`, n=18) | **5 / 5 (100%) attempted attacks blocked ? 3 / 9 benign flagged** | 9 attack tasks (LLM attempted 5, resisted 4) + 9 benign tasks with mocked sinks; lower benign FP than Flat-Log (5/9) and Vector-Only (6/9) |
+| **Real Local Agent Evaluation** (`eval/real_agent/run_eval.py`, `qwen2.5-coder:7b`, n=18) | **5 / 5 (100%) attempted attacks blocked · 3 / 9 benign flagged** | 9 attack tasks (LLM attempted 5, resisted 4) + 9 benign tasks with mocked sinks; lower benign FP than Flat-Log (5/9) and Vector-Only (6/9) |
 
 #### Parameterized Synthetic Baseline Ablation (200 cases, seed 42)
 
