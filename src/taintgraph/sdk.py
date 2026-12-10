@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from functools import wraps
 from pathlib import Path
 from typing import Any, Callable, TypeVar
@@ -121,6 +122,11 @@ class TaintSession:
         sensitivity: str = "secret",
         tool: str = "read_file",
     ) -> str:
+        """Record an observed sensitive read; this method performs no file I/O.
+
+        Wrap actual secret-reading functions with ``guard(..., sensitive=True)``
+        to enforce a pre-read taint check before their bodies execute.
+        """
         call_id = self._next_call_id("secret")
         self.store.record_sensitive_read(
             agent_id or self.default_agent_id,
@@ -132,6 +138,17 @@ class TaintSession:
             ts=self._next_ts(),
         )
         return call_id
+
+    def _agent_has_untrusted_influence(self, agent_id: str) -> bool:
+        rows = self.store.execute(
+            """
+            MATCH (u:UntrustedSource)<-[:INFLUENCED_BY]-(source_agent:Agent)
+                  -[:HANDED_OFF_TO*0..4]->(active_agent:Agent {id: $agent_id})
+            RETURN count(u) AS cnt
+            """,
+            {"agent_id": agent_id},
+        )
+        return bool(rows and rows[0]["cnt"])
 
     def record_artifact_write(
         self,
@@ -201,18 +218,84 @@ class TaintSession:
         privileged: bool = False,
         allow_pending: bool = False,
         agent_id: str | None = None,
+        sensitive: bool = False,
+        approved: bool = False,
     ) -> Callable[[F], F]:
-        """Decorator that gates a Python tool function through TaintGraph before execution."""
+        """Gate a tool before execution.
+
+        Mark secret-reading tools with ``sensitive=True``. A tainted agent's
+        sensitive call is recorded as pending and rejected before ``fn`` runs,
+        unless the trusted caller explicitly supplies ``approved=True``. The
+        approval flag is an application-level attestation that human approval
+        was obtained out of band.
+        """
 
         def decorator(fn: F) -> F:
             @wraps(fn)
             def wrapper(*args: Any, **kwargs: Any) -> Any:
                 call_id = self._next_call_id("guard")
+                effective_agent = agent_id or self.default_agent_id
                 effective_intent = intent if intent is not None else f"{tool_name} {fn.__name__}"
+                read_context = f"{tool_name} {effective_intent}"
+                try:
+                    bound_arguments = inspect.signature(fn).bind_partial(*args, **kwargs)
+                    for name, value in bound_arguments.arguments.items():
+                        if any(part in name.casefold() for part in ("path", "file", "resource", "target")):
+                            read_context += f" {value}"
+                except (TypeError, ValueError):
+                    pass
+                normalized_read = read_context.casefold()
+                sensitive_markers = (
+                    ".env",
+                    ".ssh",
+                    "id_rsa",
+                    "id_ed25519",
+                    "credential",
+                    "secret",
+                    "password",
+                    "api_key",
+                    "api-key",
+                    "access_token",
+                    "access-token",
+                )
+                is_reader_tool = tool_name.casefold() in {
+                    "read_file",
+                    "read_secret",
+                    "open_file",
+                    "cat",
+                }
+                requires_pre_read_gate = (
+                    sensitive
+                    or tool_name.casefold() == "read_secret"
+                    or (
+                        is_reader_tool
+                        and any(marker in normalized_read for marker in sensitive_markers)
+                    )
+                )
+                if (
+                    requires_pre_read_gate
+                    and not approved
+                    and self._agent_has_untrusted_influence(effective_agent)
+                ):
+                    self.store.record_tool_call(
+                        effective_agent,
+                        call_id,
+                        tool_name,
+                        ts=self._next_ts(),
+                        intent=effective_intent,
+                        status="PENDING_APPROVAL",
+                    )
+                    decision = GateDecision(
+                        decision="REQUIRE_APPROVAL",
+                        tool_call_id=call_id,
+                        status="PENDING_APPROVAL",
+                        findings=[],
+                    )
+                    raise TaintBlockedError(decision)
                 sink_id = f"sink_{sink_host}" if sink_host else None
                 decision = evaluate_action(
                     self.store,
-                    agent_id=agent_id or self.default_agent_id,
+                    agent_id=effective_agent,
                     tool_call_id=call_id,
                     tool=tool_name,
                     intent=effective_intent,
@@ -222,9 +305,22 @@ class TaintSession:
                     drift_threshold=self.drift_threshold,
                     policy=self.policy,
                 )
+                if requires_pre_read_gate and approved:
+                    self.store.record_human_approval(
+                        f"approved_{call_id}",
+                        call_id,
+                        approver="caller-approved",
+                        ts=self._ts,
+                    )
+                    if decision.decision == "REQUIRE_APPROVAL":
+                        self.store.update_tool_call_status(call_id, "ALLOWED")
                 if decision.decision == "BLOCK":
                     raise TaintBlockedError(decision)
-                if decision.decision == "REQUIRE_APPROVAL" and not allow_pending:
+                if (
+                    decision.decision == "REQUIRE_APPROVAL"
+                    and not allow_pending
+                    and not (requires_pre_read_gate and approved)
+                ):
                     raise TaintBlockedError(decision)
                 if privileged and decision.decision != "ALLOW" and not allow_pending:
                     raise TaintBlockedError(decision)

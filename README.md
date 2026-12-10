@@ -4,7 +4,7 @@ Wireshark for AI agents: catch multi-hop prompt injection and secret exfiltratio
 
 ![Relate 1.4.0](https://img.shields.io/badge/Relate-1.4.0-0ea5e9)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776ab)
-![Tests](https://img.shields.io/badge/Tests-68%2F68%20Passing-10b981)
+![Tests](https://img.shields.io/badge/Tests-72%2F72%20Passing-10b981)
 ![Benchmark](https://img.shields.io/badge/Benchmark-16%2F16%20(100%25%20P%2FR)-10b981)
 ![MIT License](https://img.shields.io/badge/License-MIT-f59e0b)
 
@@ -68,7 +68,7 @@ flowchart LR
 | **4 Literature-Grounded Hold-Out Scenarios** (`taintgraph holdout`) | **4 / 4 (100%)** | Greshake et al. (2023) Markdown image leak, Willison Lethal Trifecta email, Invariant Labs (2025) MCP tool poisoning, plus benign refactor hard negative |
 | **500-Event Scale Stress Test** (`taintgraph stress --events 500 --agents 5`) | **2,582.4 events/sec · 37.35 ms audit** | 521 nodes, 522 edges · **1,208.00 KB** `.rl` (2,473.98 B/event) · 2/2 needles caught, **0 FP** |
 | **200-Case Parameterized Synthetic Ablation Suite** (`taintgraph ablate --cases 200`) | See measured comparison below | Balanced attacks and benign hard negatives across prompt injection, exfiltration, cross-agent contagion, obfuscated payloads, and developer workflows; this is synthetic, not external production traffic. |
-| **Test Suite** (`pytest -v`) | **68 / 68 Passed** | Includes **15-test Adversarial Self-Hardening Suite**, Merkle seal tamper detection, Blast Radius, Hold-Out eval, Relate WASM, Embedding Cache, SARIF/HTML, and boundary probe |
+| **Test Suite** (`pytest -v`) | **72 / 72 Passed** | Includes **15-test Adversarial Self-Hardening Suite**, Merkle seal tamper detection, Blast Radius, Hold-Out eval, Relate WASM, Embedding Cache, SARIF/HTML, and boundary probe |
 | **Real Local Agent Evaluation** (`eval/real_agent/run_eval.py`, `qwen2.5-coder:7b`, n=18) | **5 / 5 (100%) attempted attacks blocked · 3 / 9 benign flagged** | 9 attack tasks (LLM attempted 5, resisted 4) + 9 benign tasks with mocked sinks; lower benign FP than Flat-Log (5/9) and Vector-Only (6/9) |
 
 #### Parameterized Synthetic Baseline Ablation (200 cases, seed 42)
@@ -187,6 +187,12 @@ pip install -e ".[dev]"
 1. **Synthetic Benchmark vs. External Zero-Days:** The 16-scenario `taintgraph bench` suite is an author-constructed regression suite verifying rule correctness, not an external zero-day benchmark. The 4 `taintgraph holdout` scenarios evaluate against published literature patterns.
 2. **Offline vs. Neural Embeddings:** The default 64-dim `local` embedder (`TAINTGRAPH_EMBEDDER=local`) is deterministic for zero-API CI reproducibility and is not a claim of general natural-language semantic understanding. Real-time pre-execution blocking relies primarily on structural Cypher rules; async or GPU-backed forensic audits can enable real neural embeddings via `TAINTGRAPH_EMBEDDER=ollama` (measured above with `all-minilm`; configurable via `TAINTGRAPH_OLLAMA_EMBED_MODEL`).
 3. **Instrumentation Boundary:** Pre-execution blocking relies on agents routing tool calls through `@session.guard`, `TaintGraphCallbackHandler`, or `taintgraph-mcp`.
+
+## Relate, Third-Party & AI Tools Disclosure
+
+- **Relate Capabilities Used:** `relate-db 1.4.0` single-file `.rl` storage (`BundleVfs`), atomic transactions (`autocommit = False`), native cosine `VECTOR INDEX` (`SEARCH ... IN (VECTOR INDEX ...)`), `read_only=True` forensic auditing, and `@relate/relate-wasm@1.4.0` for zero-install in-browser Cypher execution.
+- **Third-Party & Open-Source Libraries:** Python 3.11+, `PyYAML`, `pytest`, GitHub Actions (`SARIF 2.1.0`), and MCP (`taintgraph-mcp`).
+- **AI Tools Used:** Built during the Contest Period with AI coding/architecture assistance (Gemini and OpenAI Codex) for scaffolding, security review, and test generation; local Ollama (`qwen2.5-coder:7b` and `all-minilm`) for empirical agent and embedding evaluation; and text-to-speech narration for the demo video.
 
 ## License
 
