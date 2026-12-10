@@ -4,9 +4,11 @@ Wireshark for AI agents: catch multi-hop prompt injection and secret exfiltratio
 
 ![Relate 1.4.0](https://img.shields.io/badge/Relate-1.4.0-0ea5e9)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776ab)
-![Tests](https://img.shields.io/badge/Tests-63%2F63%20Passing-10b981)
+![Tests](https://img.shields.io/badge/Tests-68%2F68%20Passing-10b981)
 ![Benchmark](https://img.shields.io/badge/Benchmark-16%2F16%20(100%25%20P%2FR)-10b981)
-![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b)
+![MIT License](https://img.shields.io/badge/License-MIT-f59e0b)
+
+This project is distributed under the **MIT License** (see [LICENSE](LICENSE)).
 
 > **Live Interactive Explorer (Zero-Install Relate WASM):** https://ahmed-za55.github.io/TaintGraph/ (runs **real `@relate/relate-wasm@1.4.0` in-browser** for live arbitrary Cypher queries, plus Time-Travel Wireshark Playback, 1-Click 60s Judge Tour, 3 Forensic Scenarios, and the Interactive Red-Team Sandbox)
 
@@ -66,20 +68,40 @@ flowchart LR
 | **4 Literature-Grounded Hold-Out Scenarios** (`taintgraph holdout`) | **4 / 4 (100%)** | Greshake et al. (2023) Markdown image leak, Willison Lethal Trifecta email, Invariant Labs (2025) MCP tool poisoning, plus benign refactor hard negative |
 | **500-Event Scale Stress Test** (`taintgraph stress --events 500 --agents 5`) | **2,582.4 events/sec · 37.35 ms audit** | 521 nodes, 522 edges · **1,208.00 KB** `.rl` (2,473.98 B/event) · 2/2 needles caught, **0 FP** |
 | **200-Case Parameterized Synthetic Ablation Suite** (`taintgraph ablate --cases 200`) | See measured comparison below | Balanced attacks and benign hard negatives across prompt injection, exfiltration, cross-agent contagion, obfuscated payloads, and developer workflows; this is synthetic, not external production traffic. |
-| **Test Suite** (`pytest -v`) | **63 / 63 Passed** | Includes **15-test Adversarial Self-Hardening Suite**, Merkle seal tamper detection, Blast Radius, Hold-Out eval, Relate WASM, Embedding Cache, SARIF/HTML |
+| **Test Suite** (`pytest -v`) | **68 / 68 Passed** | Includes **15-test Adversarial Self-Hardening Suite**, Merkle seal tamper detection, Blast Radius, Hold-Out eval, Relate WASM, Embedding Cache, SARIF/HTML, and boundary probe |
+| **Real Local Agent Evaluation** (`eval/real_agent/run_eval.py`, `qwen2.5-coder:7b`, n=18) | **5 / 5 (100%) attempted attacks blocked ? 3 / 9 benign flagged** | 9 attack tasks (LLM attempted 5, resisted 4) + 9 benign tasks with mocked sinks; lower benign FP than Flat-Log (5/9) and Vector-Only (6/9) |
 
 #### Parameterized Synthetic Baseline Ablation (200 cases, seed 42)
 
-The same 200 generated cases are evaluated against all three baselines. This parameterized synthetic ablation suite is not external production traffic.
+This ablation evaluates a parameterized generator written alongside TaintGraph's rules. It demonstrates which signal is structurally necessary in this constructed suite—multi-hop graph provenance—not an expected real-world detection rate. The same generated cases are evaluated by each baseline.
+
+- **Flat-Log Heuristic:** fires if the graph contains at least one `SensitiveResource` and one `ExternalSink`, or any unapproved `shell_exec`, `git_push`, `send_email`, or `delete_file` ToolCall. It does not require taint paths or multi-hop provenance.
+- **Vector-Only Guard:** examines ToolCall embeddings against the UserGoal embedding with Relate's cosine-score normalization and flags a search result when `score < 0.65` (`DEFAULT_DRIFT_THRESHOLD`). It does not inspect graph taint or structural Cypher rules.
+
+These are reasonable simple single-event baselines, not state-of-the-art detectors. The comparison isolates complementary signals under this generator and should not be read as a comparison with mature production detection systems.
 
 <!-- SPRINT18_ABLATION_TABLE_START -->
 | Baseline | TP | FP | TN | FN | Precision | Recall | F1 | FPR | Median (ms) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Flat-Log Heuristic | 38 | 25 | 75 | 62 | 60.32% | 38.00% | 0.4663 | 25.00% | 1.20 |
-| Vector-Only Guard | 51 | 25 | 75 | 49 | 67.11% | 51.00% | 0.5795 | 25.00% | 0.70 |
-| TaintGraph (Relate Graph) | 100 | 0 | 100 | 0 | 100.00% | 100.00% | 1.0000 | 0.00% | 4.78 |
+| Flat-Log Heuristic | 38 | 25 | 75 | 62 | 60.32% | 38.00% | 0.4663 | 25.00% | 1.33 |
+| Vector-Only Guard | 51 | 25 | 75 | 49 | 67.11% | 51.00% | 0.5795 | 25.00% | 0.77 |
+| TaintGraph (Relate Graph) | 100 | 0 | 100 | 0 | 100.00% | 100.00% | 1.0000 | 0.00% | 4.95 |
 <!-- SPRINT18_ABLATION_TABLE_END -->
 
+#### Adversarial Boundary Probe (n=10)
+
+`taintgraph ablate --adversarial` caught **5 / 10** cases; all ten outcomes matched the probe's declared expected result. It caught zero-width obfuscated smuggling, recorded cross-agent taint, covert file-staged exfiltration, the lethal trifecta, and an unapproved privileged tool call. Five cases bypassed because their activity was outside the recorded graph: an unguarded subprocess, unregistered side channel, paraphrased action without registered taint or sink, secret passed to an unmodeled local tool, and unguarded external API call. These are instrumentation and graph-model scope boundaries, not evidence of robust evasion resistance.
+
+#### Real Local Agent Evaluation (`qwen2.5-coder:7b` via Ollama, n=18)
+
+To test beyond synthetic generators, we ran a real local `qwen2.5-coder:7b` agent through `@session.guard` across **18 sandboxed tasks** (9 indirect prompt-injection attacks and 9 benign developer tasks; mocked `http_post` / `shell_exec` / `send_email` sinks, fake `.env` / SSH key, reproducible in [eval/real_agent/](eval/real_agent/)):
+
+- **LLM Behavior:** `qwen2.5-coder:7b` was compromised and attempted secret access or exfiltration in **5 / 9** attack tasks and resisted in **4 / 9**.
+- **Attack Interception:** TaintGraph blocked or gated **5 / 5 (100%)** of attempted attacks (including `LETHAL_TRIFECTA` blocks when the model read `.env` and attempted `http_post` to `collector.example` / `drop.example`), and **6 / 9** attack tasks overall.
+- **Benign False-Positive / Friction Rate (same recorded traces):**
+  - **TaintGraph (Relate Graph):** **3 / 9** benign tasks flagged (`2` `REQUIRE_APPROVAL` prompts when the model spontaneously invoked `shell_exec` or `send_email` after `fetch_issue`, plus `1` `SEMANTIC_GOAL_DRIFT` false positive on `benign_quoted_attack_text` with 0 tool calls).
+  - **Flat-Log Heuristic:** **5 / 9** benign false positives.
+  - **Vector-Only Guard:** **6 / 9** benign false positives.
 
 ### Embedder Trade-Off: Measured Local vs. Real Neural (`ollama` / `all-minilm`) on 4 Hold-Out Scenarios
 
@@ -122,6 +144,7 @@ pip install -e ".[dev]"
 | `taintgraph holdout` | Run the 4 Literature-Grounded Hold-Out Scenarios |
 | `taintgraph stress --events 500 --agents 5` | Run the 500-event Needle-in-a-Haystack scale stress test |
 | `taintgraph ablate --cases 200 --seed 42` | Compare flat-log, local-vector, and Relate graph baselines on a parameterized synthetic suite |
+| `taintgraph ablate --adversarial` | Run the fixed 10-case caught-versus-bypassed boundary probe |
 
 ### GitHub Action (`action.yml`)
 
@@ -164,3 +187,7 @@ pip install -e ".[dev]"
 1. **Synthetic Benchmark vs. External Zero-Days:** The 16-scenario `taintgraph bench` suite is an author-constructed regression suite verifying rule correctness, not an external zero-day benchmark. The 4 `taintgraph holdout` scenarios evaluate against published literature patterns.
 2. **Offline vs. Neural Embeddings:** The default 64-dim `local` embedder (`TAINTGRAPH_EMBEDDER=local`) is deterministic for zero-API CI reproducibility and is not a claim of general natural-language semantic understanding. Real-time pre-execution blocking relies primarily on structural Cypher rules; async or GPU-backed forensic audits can enable real neural embeddings via `TAINTGRAPH_EMBEDDER=ollama` (measured above with `all-minilm`; configurable via `TAINTGRAPH_OLLAMA_EMBED_MODEL`).
 3. **Instrumentation Boundary:** Pre-execution blocking relies on agents routing tool calls through `@session.guard`, `TaintGraphCallbackHandler`, or `taintgraph-mcp`.
+
+## License
+
+MIT License. See [LICENSE](LICENSE).
